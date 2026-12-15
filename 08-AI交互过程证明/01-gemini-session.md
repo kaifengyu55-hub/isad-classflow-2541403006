@@ -32,3 +32,12 @@
 1. 编写并运行 `05-实施成果/generate-sample-archive.js`，实测 **NFR-01（500 行名单解析与校验耗时）为 `4 ms`**（远低于 1,000 ms 阈值），并在仓库根目录真实生成 `classroom-data/2026-12-15_ISAD-TEST/` 下全部 7 个规范脱敏过程文件。
 2. 编写并运行 `05-实施成果/audit-security.js`，自动核验 D1–D8 齐全且核心代码零明文口令、零 PAT、零 `console.log`（0 错误）。
 3. 补齐仓库 `README.md`、`ISSUE_TEMPLATE.md` 与本原始记录附件，移除无关草稿文件，在本地完成 6 次语义化 Git Commit 初始化，运行 `git status` 与 `git diff --check` 确认工作区干净，打包为即推即用的完整仓库压缩包。
+
+## Turn 3：写入个人信息与生成专属交付包（2026-12-15 17:13）
+
+### 1. 用户提问原文
+> `我叫俞楷锋，学号是2541403006，加入`
+
+### 2. AI 执行与核验要点
+1. 将姓名 `俞楷锋` 与学号 `2541403006` 写入 `07-部署交付.md`、`08-AI交互过程证明.md`、`ISSUE_TEMPLATE.md`、`README.md` 及 `05-实施成果/classflow.js` 默认仓库示例。
+2. 更新 Git 提交者信息并追加语义化提交，重跑 `node --check`、`node test-classflow.js`（12/12 PASS）与 `node audit-security.js`（0 错误），输出最终压缩包 `isad-classflow-2541403006.zip`。

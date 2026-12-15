@@ -725,7 +725,7 @@
     var body =
       '<p class="cf-sub">将过程化课堂数据（名单考勤、弹幕、题目、答卷、点名记录、汇总表）按 <code>classroom-data/YYYY-MM-DD_&lt;课堂号&gt;/</code> 规范提交到你的个人 GitHub 仓库。</p>' +
       '<label class="cf-field"><span>目标仓库（owner/repo，禁止直连课程生产库）</span>' +
-        '<input type="text" id="cfRepoTarget" placeholder="例如：yourname/isad-classflow-2503408001" value="' + esc(state.repoCfg.ownerRepo) + '">' +
+        '<input type="text" id="cfRepoTarget" placeholder="例如：yourname/isad-classflow-2541403006" value="' + esc(state.repoCfg.ownerRepo) + '">' +
       '</label>' +
       '<label class="cf-field"><span>目标分支</span>' +
         '<input type="text" id="cfRepoBranch" value="' + esc(state.repoCfg.branch || "main") + '">' +

@@ -29,6 +29,6 @@
 2. **安全离线课堂演示**：直接用浏览器打开 [`05-实施成果/demo-sandbox.html`](05-实施成果/demo-sandbox.html)，默认启用本地 Mock 沙箱模式，**零触碰课程线上生产云端数据库**。
 3. **一键推送至个人 GitHub 仓库**（本压缩包已内置 6 条语义化 Git Commit）：
    ```bash
-   git remote add origin https://github.com/<你的GitHub用户名>/isad-classflow-<你的学号>.git
+   git remote add origin https://github.com/<你的GitHub用户名>/isad-classflow-2541403006.git
    git push -u origin main
    ```
