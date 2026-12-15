@@ -1,0 +1,1722 @@
+/* ===========================================================
+   ClassFlow v2.0 · 《信息系统分析与设计》课堂悬浮条
+   优化内容：
+   - [A1] 名单导入健壮性：重复学号高亮、非法学号行号提示、专业缺省补全、成功/跳过汇总
+   - [A2] 云端互动可靠性：ID 集合双重去重、连续失败熔断降级、可见时补拉、无定时器叠加
+   - [A3] 教师身份改进：对接加盐 SHA-256 与一次性课堂码，UI 明确安全边界
+   - [A4] 答题统计增强：选项占比 + 正确率 + 防重复作答 + 智能学情提示 + CSV 导出 + 空状态
+   - [A5] 方向1+2：可复现公平随机点名 + 过程化课堂数据规范入仓（含学号脱敏与仓库可配置）
+   =========================================================== */
+(function(){
+  "use strict";
+
+  var STORE_KEY = "isad_classflow_roster_v1";
+  var SESSION_KEY = "isad_classflow_prompted_v1";
+  var QMETA_KEY = "isad_classflow_qmeta_v2";
+  var ROLLCALL_KEY = "isad_classflow_rollcall_v2";
+  var REPO_CFG_KEY = "isad_classflow_repo_cfg_v2";
+  var ROSTER_URL = "../%E9%80%89%E8%AF%BE%E5%90%8D%E5%8D%95.json";
+  var REPO_FILE = "选课名单.json";
+  var XLSX_LIB = "../vendor/xlsx.full.min.js";
+  var DB_NAME = "isad-classflow";
+  var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
+  var PROTECTED_REPO = "DSDH-ar/ISAD";
+  var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
+  var STATUS_CODE = {"正常":"normal", "请假":"leave", "缺勤":"absent", "迟到":"late", "早退":"early", "其他":"other"};
+  var SEEDS = [
+    "欢迎来到《信息系统分析与设计》课堂",
+    "ClassFlow 弹幕已开启，请文明发言",
+    "有疑问可以课后在课程仓库提 Issue",
+    "第 1—9 章实验共用同一项目主线",
+    "记得保存学习进度与练习证据"
+  ];
+
+  var state = {
+    roster: {课程:"信息系统分析与设计", 更新时间:"", 学生:[]},
+    modal: null,
+    lastFocus: null,
+    toastTimer: null,
+    danmakuOn: false,
+    danmakuTimer: null,
+    rosterView: {filter:"全部", keyword:""},
+    xlsxPromise: null,
+    githubToken: "",
+    repoCfg: {ownerRepo:"", branch:"main", maskSid:true},
+    questionMeta: {},
+    answeredQids: {},
+    rollCallLog: [],
+    live: {
+      dmStop: null,
+      qStop: null,
+      lastDm: 0,
+      lastQ: 0,
+      seenDmIds: {},
+      seenQIds: {},
+      currentQ: 0,
+      degraded: false,
+      visibilityBound: false
+    }
+  };
+
+  function cloud(){ return window.ClassFlowCloud || null; }
+
+  /* ---------------- 通用工具 ---------------- */
+  function esc(v){
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function trim(v){ return String(v == null ? "" : v).trim(); }
+  function byId(id){ return document.getElementById(id); }
+  function decodeURIComponentSafe(s){
+    try { return decodeURIComponent(s); } catch(e){ return s; }
+  }
+  function baseHref(){
+    try { return decodeURIComponent(location.pathname).indexOf("html教材") > -1 ? "" : "../html教材/"; }
+    catch(e){ return ""; }
+  }
+  function isHomepage(){
+    return /index\.html$/.test(location.pathname) && decodeURIComponentSafe(location.pathname).indexOf("html教材") > -1;
+  }
+  function todayStr(){
+    var d = new Date();
+    var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + "-" + (m < 10 ? "0" + m : m) + "-" + (day < 10 ? "0" + day : day);
+  }
+  function maskStudentId(sid){
+    var s = trim(sid);
+    if(/^\d{8,12}$/.test(s)){
+      return s.slice(0, 3) + "****" + s.slice(-3);
+    }
+    return s;
+  }
+  function toast(msg, type){
+    if(typeof document === "undefined") return;
+    var t = byId("cfToast");
+    if(!t){
+      t = document.createElement("div");
+      t.id = "cfToast";
+      t.className = "cf-toast";
+      t.setAttribute("role", "status");
+      t.setAttribute("aria-live", "polite");
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.className = "cf-toast show" + (type ? " " + type : "");
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function(){ t.className = "cf-toast"; }, 3200);
+  }
+
+  /* ---------------- 名单解析与 [A1] 健壮性校验 ---------------- */
+  function detectDelimiter(line){
+    var s = String(line || "");
+    var tabs = (s.match(/\t/g) || []).length;
+    var commas = (s.match(/,/g) || []).length;
+    var cn = (s.match(/，/g) || []).length;
+    var semi = (s.match(/;/g) || []).length;
+    var best = null, max = 0;
+    if(tabs > max){ best = "\t"; max = tabs; }
+    if(commas > max){ best = ","; max = commas; }
+    if(cn > max){ best = "，"; max = cn; }
+    if(semi > max){ best = ";"; max = semi; }
+    return best;
+  }
+  function parseCsvLine(line){
+    var out = [], cur = "", quoted = false;
+    for(var i = 0; i < line.length; i++){
+      var c = line.charAt(i);
+      if(c === '"'){
+        if(quoted && line.charAt(i + 1) === '"'){ cur += '"'; i++; }
+        else quoted = !quoted;
+      }else if(c === "," && !quoted){
+        out.push(cur.trim()); cur = "";
+      }else cur += c;
+    }
+    out.push(cur.trim());
+    return out;
+  }
+  function splitLine(line, delim){
+    if(delim === null) return line.trim().split(/\s{2,}/).map(trim);
+    if(delim === ",") return parseCsvLine(line);
+    return line.split(delim).map(trim);
+  }
+  function pick(o, keys){
+    for(var i = 0; i < keys.length; i++){
+      var v = o[keys[i]];
+      if(v !== undefined && v !== null && v !== "") return v;
+    }
+    return "";
+  }
+  function normalizeData(data){
+    var arr = Array.isArray(data) ? data : ((data && (data.学生 || data.students || data.data)) || []);
+    if(!Array.isArray(arr)) return [];
+    return arr.map(function(o){
+      return {
+        序号: pick(o, ["序号", "no", "NO", "index", "order"]),
+        学号: pick(o, ["学号", "studentId", "student_id", "sid", "id", "ID"]),
+        姓名: pick(o, ["姓名", "name", "Name"]),
+        专业: pick(o, ["专业", "major", "Major", "院系"]),
+        状态: pick(o, ["状态", "status", "statusText"]),
+        备注: pick(o, ["备注", "note", "remark"])
+      };
+    });
+  }
+  function parseRosterText(text){
+    var t = String(text || "").trim();
+    if(!t) return {header:[], rows:[], hasHeader:false};
+    if(t.charAt(0) === "[" || t.charAt(0) === "{"){
+      var data;
+      try { data = JSON.parse(t); }
+      catch(e){ throw new Error("JSON 解析失败：" + e.message); }
+      var arr = normalizeData(data);
+      if(!arr.length) throw new Error("JSON 中没有读到学生记录");
+      var keys = ["序号", "学号", "姓名", "专业", "状态", "备注"];
+      return {
+        header: keys,
+        rows: arr.map(function(s){ return keys.map(function(k){ return s[k] || ""; }); }),
+        hasHeader: true,
+        json: true
+      };
+    }
+    var lines = t.split(/\r?\n/).filter(function(l){ return l.trim(); });
+    var delim = detectDelimiter(lines[0]);
+    var matrix = lines.map(function(l){ return splitLine(l, delim); });
+    var width = 0;
+    matrix.forEach(function(r){ if(r.length > width) width = r.length; });
+    if(width > 12) width = 12;
+    matrix.forEach(function(r){ while(r.length < width) r.push(""); });
+    var hasHeader = matrix[0].some(function(c){
+      return /学号|姓名|专业|序号|student|name|major|^id$|^no\.?$/i.test(trim(c));
+    });
+    var header = hasHeader ? matrix[0].slice(0, width) : [];
+    if(!hasHeader){ for(var i = 0; i < width; i++) header.push("第" + (i + 1) + "列"); }
+    var rows = hasHeader ? matrix.slice(1) : matrix;
+    return {header:header, rows:rows, hasHeader:hasHeader, delimiter:delim};
+  }
+  function guessMapping(parsed){
+    var g = {};
+    var patterns = {
+      学号: /学号|student\s*id|^id$|^sno$|^no\./i,
+      姓名: /姓名|名字|^name$/i,
+      专业: /专业|major|院系/i,
+      状态: /状态|考勤|status/i,
+      备注: /备注|说明|note|remark/i,
+      序号: /序号|^no\.?$|编号|index|序/i
+    };
+    ["学号", "姓名", "专业", "状态", "备注", "序号"].forEach(function(k){
+      for(var i = 0; i < parsed.header.length; i++){
+        if(g[k] === undefined && patterns[k].test(trim(parsed.header[i]))) g[k] = i;
+      }
+    });
+    if(!parsed.hasHeader){
+      if(parsed.header.length >= 4){ g.序号 = 0; g.学号 = 1; g.姓名 = 2; g.专业 = 3; }
+      else if(parsed.header.length === 3){ g.学号 = 0; g.姓名 = 1; g.专业 = 2; }
+      else if(parsed.header.length === 2){ g.学号 = 0; g.姓名 = 1; }
+    }
+    return g;
+  }
+
+  function isValidStudentId(sid){
+    return /^\d{8,12}$/.test(trim(sid));
+  }
+
+  /* [A1] 统一名单校验器：检测重复学号、非法学号（非 8-12 位数字）、缺失专业自动补「未填写」 */
+  function validateRosterRows(parsed, mapping, existingList){
+    var existingSeen = {};
+    (existingList || []).forEach(function(s){
+      if(s && s.学号) existingSeen[String(s.学号)] = true;
+    });
+    var batchSeen = {};
+    var valid = [];
+    var skipped = [];
+    var rowMeta = [];
+    var filledMajorCount = 0;
+    var rowOffset = parsed.hasHeader ? 2 : 1;
+
+    (parsed.rows || []).forEach(function(row, idx){
+      var lineNo = idx + rowOffset;
+      var sid = mapping.学号 !== undefined ? trim(row[mapping.学号]) : "";
+      var name = mapping.姓名 !== undefined ? trim(row[mapping.姓名]) : "";
+      var rawMajor = mapping.专业 !== undefined ? trim(row[mapping.专业]) : "";
+      var rawStatus = mapping.状态 !== undefined ? trim(row[mapping.状态]) : "";
+      var remark = mapping.备注 !== undefined ? trim(row[mapping.备注]) : "";
+      var no = mapping.序号 !== undefined ? trim(row[mapping.序号]) : "";
+
+      if(!sid && !name){
+        skipped.push({line: lineNo, reason: "空行（学号与姓名均为空）", type: "empty"});
+        rowMeta.push({line: lineNo, status: "skip", type: "empty", message: "第 " + lineNo + " 行：空行已跳过"});
+        return;
+      }
+      if(mapping.学号 !== undefined && !isValidStudentId(sid)){
+        skipped.push({line: lineNo, sid: sid, name: name, reason: "学号格式非法（需为 8–12 位数字）", type: "invalid_sid"});
+        rowMeta.push({line: lineNo, status: "skip", type: "invalid_sid", message: "第 " + lineNo + " 行：学号“" + (sid || "空") + "”非法（需 8–12 位数字）"});
+        return;
+      }
+      if(sid && (existingSeen[sid] || batchSeen[sid])){
+        var dupSrc = existingSeen[sid] ? "与现有名单学号重复" : "与本次导入前文重复";
+        skipped.push({line: lineNo, sid: sid, name: name, reason: "重复学号（" + dupSrc + "）", type: "duplicate"});
+        rowMeta.push({line: lineNo, status: "skip", type: "duplicate", message: "第 " + lineNo + " 行：学号 " + sid + " 重复（" + dupSrc + "）"});
+        return;
+      }
+      var majorFilled = !rawMajor;
+      var major = majorFilled ? "未填写" : rawMajor;
+      if(majorFilled) filledMajorCount++;
+      var record = {
+        序号: no || (valid.length + 1),
+        学号: sid || ("—" + (valid.length + 1)),
+        姓名: name || "（未填）",
+        专业: major,
+        状态: STATUS.indexOf(rawStatus) > -1 ? rawStatus : "正常",
+        备注: remark
+      };
+      if(sid) batchSeen[sid] = true;
+      valid.push(record);
+      rowMeta.push({
+        line: lineNo,
+        status: "ok",
+        type: majorFilled ? "major_filled" : "ok",
+        majorFilled: majorFilled,
+        message: majorFilled ? ("第 " + lineNo + " 行：专业为空，已自动填“未填写”") : ""
+      });
+    });
+
+    return {
+      valid: valid,
+      skipped: skipped,
+      rowMeta: rowMeta,
+      filledMajorCount: filledMajorCount,
+      summaryText: "成功 " + valid.length + " 行 / 跳过 " + skipped.length + " 行"
+    };
+  }
+
+  /* ---------------- 存取、脱敏与 JSON ---------------- */
+  function loadLocal(){
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      var data = raw ? JSON.parse(raw) : null;
+      return data && Array.isArray(data.学生) ? data : null;
+    } catch(e){ return null; }
+  }
+  function saveLocal(){
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(state.roster));
+      return true;
+    } catch(e){
+      toast("本机存储不可用，状态可能无法保留", "warn");
+      return false;
+    }
+  }
+  function loadExtraState(){
+    try {
+      var qm = localStorage.getItem(QMETA_KEY);
+      if(qm) state.questionMeta = JSON.parse(qm) || {};
+    } catch(e){}
+    try {
+      var rc = localStorage.getItem(ROLLCALL_KEY);
+      if(rc) state.rollCallLog = JSON.parse(rc) || [];
+    } catch(e){}
+    try {
+      var cfg = localStorage.getItem(REPO_CFG_KEY);
+      if(cfg){
+        var p = JSON.parse(cfg);
+        if(p && typeof p === "object"){
+          state.repoCfg.ownerRepo = trim(p.ownerRepo);
+          state.repoCfg.branch = trim(p.branch) || "main";
+          state.repoCfg.maskSid = p.maskSid !== false;
+        }
+      }
+    } catch(e){}
+  }
+  function saveQMeta(){
+    try { localStorage.setItem(QMETA_KEY, JSON.stringify(state.questionMeta)); } catch(e){}
+  }
+  function saveRollCallLog(){
+    try { localStorage.setItem(ROLLCALL_KEY, JSON.stringify(state.rollCallLog)); } catch(e){}
+  }
+  function saveRepoCfg(){
+    try { localStorage.setItem(REPO_CFG_KEY, JSON.stringify(state.repoCfg)); } catch(e){}
+  }
+  function hasRoster(){ return state.roster.学生.length > 0; }
+  function rosterJson(maskSid){
+    return JSON.stringify({
+      课程: state.roster.课程 || "信息系统分析与设计",
+      更新时间: state.roster.更新时间 || "",
+      隐私策略: maskSid ? "学号已脱敏（保留前3位与后3位）" : "原始学号（仅限授权私有场景）",
+      学生: state.roster.学生.map(function(s){
+        return {
+          序号: Number(s.序号) || 0,
+          学号: maskSid ? maskStudentId(s.学号) : String(s.学号 || ""),
+          姓名: String(s.姓名 || ""),
+          专业: String(s.专业 || "未填写"),
+          状态: STATUS.indexOf(s.状态) > -1 ? s.状态 : "正常",
+          备注: String(s.备注 || "")
+        };
+      })
+    }, null, 2);
+  }
+  function downloadText(filename, text, mime){
+    try {
+      var blob = new Blob([text], {type: mime || "application/json;charset=utf-8"});
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+      return true;
+    } catch(e){ return false; }
+  }
+  function downloadJson(text){ return downloadText("选课名单.json", text, "application/json;charset=utf-8"); }
+
+  /* ---------------- [方向 2] 可复现公平随机点名（Mulberry32 PRNG） ---------------- */
+  function hashSeedStr(str){
+    var h = 2166136261 >>> 0;
+    var s = String(str || "");
+    for(var i = 0; i < s.length; i++){
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function mulberry32(a){
+    return function(){
+      var t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function seededRollCall(students, seedText, historyCounts){
+    var pool = (students || []).filter(function(s){
+      return s && s.状态 !== "请假" && s.状态 !== "缺勤";
+    });
+    if(!pool.length) return null;
+    var counts = historyCounts || {};
+    var rng = mulberry32(hashSeedStr(seedText));
+    /* 公平加权：weight = 1 / (1 + 历史被点次数)，确保每人机会均等且可复现 */
+    var weights = pool.map(function(s){
+      var c = counts[String(s.学号)] || 0;
+      return 1 / (1 + c);
+    });
+    var totalW = weights.reduce(function(acc, w){ return acc + w; }, 0);
+    var r = rng() * totalW;
+    var acc = 0;
+    var picked = pool[pool.length - 1];
+    for(var i = 0; i < pool.length; i++){
+      acc += weights[i];
+      if(r <= acc){ picked = pool[i]; break; }
+    }
+    return {
+      seed: seedText,
+      picked: picked,
+      eligibleCount: pool.length,
+      weight: weights[pool.indexOf(picked)],
+      timestamp: new Date().toISOString()
+    };
+  }
+
+  /* ---------------- [A4 + 方向 2] 答题统计增强（防重复作答 + 正确率 + 智能学情 + CSV） ---------------- */
+  function computeAnswerStats(rows, correctIndex){
+    var totalRaw = (rows || []).length;
+    var firstByStudent = {};
+    var dedupRows = [];
+    var duplicateCount = 0;
+    (rows || []).forEach(function(r){
+      var key = trim(r.display_name || "匿名") || "匿名";
+      if(firstByStudent[key]){
+        duplicateCount++;
+        return;
+      }
+      firstByStudent[key] = true;
+      dedupRows.push(r);
+    });
+    var total = dedupRows.length;
+    var counts = [0, 0, 0, 0];
+    dedupRows.forEach(function(r){
+      if(r.choice >= 0 && r.choice < 4) counts[r.choice]++;
+    });
+    var ratios = counts.map(function(c){ return total ? Number((c * 100 / total).toFixed(1)) : 0; });
+    var hasAnswerKey = typeof correctIndex === "number" && correctIndex >= 0 && correctIndex < 4;
+    var correctCount = hasAnswerKey ? counts[correctIndex] : null;
+    var accuracy = (hasAnswerKey && total) ? Number((correctCount * 100 / total).toFixed(1)) : null;
+
+    /* 智能学情诊断 */
+    var insight = "暂无学生作答，等待提交。";
+    var difficulty = "未评估";
+    var topDistractor = null;
+    if(total > 0 && hasAnswerKey){
+      if(accuracy >= 80) difficulty = "偏易（掌握良好）";
+      else if(accuracy >= 50) difficulty = "适中（存在分化）";
+      else difficulty = "偏难（建议重点讲解）";
+
+      var maxWrong = 0;
+      for(var i = 0; i < 4; i++){
+        if(i !== correctIndex && counts[i] > maxWrong){
+          maxWrong = counts[i];
+          topDistractor = {option: "ABCD"[i], count: counts[i], ratio: ratios[i]};
+        }
+      }
+      insight = "有效作答 " + total + " 人，正确率 " + accuracy + "%（" + difficulty + "）";
+      if(topDistractor && topDistractor.count > 0){
+        insight += "；最高频错选项为 " + topDistractor.option + "（" + topDistractor.count + " 人，" + topDistractor.ratio + "%），建议针对该干扰项辨析。";
+      }else{
+        insight += "；全员答对。";
+      }
+      if(duplicateCount > 0){
+        insight += " 已自动剔除 " + duplicateCount + " 次重复提交。";
+      }
+    }else if(total > 0){
+      insight = "有效作答 " + total + " 人（未缓存标准答案，仅展示选项分布）。";
+    }
+
+    return {
+      totalRaw: totalRaw,
+      total: total,
+      duplicateCount: duplicateCount,
+      counts: counts,
+      ratios: ratios,
+      correctIndex: hasAnswerKey ? correctIndex : null,
+      correctCount: correctCount,
+      accuracy: accuracy,
+      difficulty: difficulty,
+      topDistractor: topDistractor,
+      insight: insight,
+      dedupRows: dedupRows
+    };
+  }
+  function buildStatsCsv(qid, stats){
+    var lines = ["\uFEFF题目ID,学生昵称,提交选项,是否正确,提交时间"];
+    (stats.dedupRows || []).forEach(function(r){
+      var opt = "ABCD"[r.choice] || String(r.choice);
+      var isRight = stats.correctIndex === null ? "未知" : (r.choice === stats.correctIndex ? "正确" : "错误");
+      var nick = String(r.display_name || "").replace(/"/g, '""');
+      lines.push([qid, '"' + nick + '"', opt, isRight, r.created_at || ""].join(","));
+    });
+    return lines.join("\r\n");
+  }
+
+  /* ---------------- [方向 1] 过程化课堂数据入仓打包 ---------------- */
+  function buildArchiveBundle(roomSnapshot, maskSid){
+    var dateStr = todayStr();
+    var room = (roomSnapshot && roomSnapshot.room) || (cloud() && cloud().getIdentity() && cloud().getIdentity().room) || "ISAD-TEST";
+    var baseDir = "classroom-data/" + dateStr + "_" + room.replace(/[^a-zA-Z0-9_-]/g, "_");
+    var rosterObj = JSON.parse(rosterJson(maskSid !== false));
+    var dmList = (roomSnapshot && roomSnapshot.danmaku) || [];
+    var qList = (roomSnapshot && roomSnapshot.questions) || [];
+    var aList = (roomSnapshot && roomSnapshot.answers) || [];
+    var summary = {
+      schema_version: "2.0",
+      course: state.roster.课程 || "信息系统分析与设计",
+      room: room,
+      date: dateStr,
+      generated_at: new Date().toISOString(),
+      privacy_masked: maskSid !== false,
+      counts: {
+        students: rosterObj.学生.length,
+        danmaku: dmList.length,
+        questions: qList.length,
+        answers: aList.length,
+        rollcalls: state.rollCallLog.length
+      }
+    };
+    var summaryCsvLines = ["\uFEFF指标,数值"];
+    summaryCsvLines.push("课堂号," + room);
+    summaryCsvLines.push("日期," + dateStr);
+    summaryCsvLines.push("学生人数," + summary.counts.students);
+    summaryCsvLines.push("弹幕条数," + summary.counts.danmaku);
+    summaryCsvLines.push("随堂题数," + summary.counts.questions);
+    summaryCsvLines.push("答卷总数," + summary.counts.answers);
+    summaryCsvLines.push("随机点名次数," + summary.counts.rollcalls);
+
+    return {
+      baseDir: baseDir,
+      files: [
+        {path: baseDir + "/roster.json", content: JSON.stringify(rosterObj, null, 2)},
+        {path: baseDir + "/danmaku.json", content: JSON.stringify(dmList, null, 2)},
+        {path: baseDir + "/questions.json", content: JSON.stringify(qList, null, 2)},
+        {path: baseDir + "/answers.json", content: JSON.stringify(aList, null, 2)},
+        {path: baseDir + "/rollcall.json", content: JSON.stringify(state.rollCallLog, null, 2)},
+        {path: baseDir + "/summary.json", content: JSON.stringify(summary, null, 2)},
+        {path: baseDir + "/summary.csv", content: summaryCsvLines.join("\r\n")}
+      ],
+      summary: summary
+    };
+  }
+
+  /* ---------------- 本地目录写入（保留 v1.0 能力） ---------------- */
+  function openDb(){
+    return new Promise(function(resolve, reject){
+      if(!window.indexedDB){ reject(new Error("浏览器不支持目录记忆")); return; }
+      var req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = function(){ req.result.createObjectStore("settings"); };
+      req.onsuccess = function(){ resolve(req.result); };
+      req.onerror = function(){ reject(req.error || new Error("数据库打开失败")); };
+    });
+  }
+  function getRepoHandle(){
+    return openDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var req = db.transaction("settings", "readonly").objectStore("settings").get("repoDir");
+        req.onsuccess = function(){ resolve(req.result || null); };
+        req.onerror = function(){ reject(req.error); };
+      });
+    }).catch(function(){ return null; });
+  }
+  function setRepoHandle(handle){
+    return openDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var tx = db.transaction("settings", "readwrite");
+        tx.objectStore("settings").put(handle, "repoDir");
+        tx.oncomplete = function(){ resolve(true); };
+        tx.onerror = function(){ reject(tx.error); };
+      });
+    }).catch(function(){ return false; });
+  }
+  function canWrite(handle){
+    if(!handle || !handle.queryPermission) return Promise.resolve(false);
+    return handle.queryPermission({mode:"readwrite"}).then(function(p){ return p === "granted"; }).catch(function(){ return false; });
+  }
+  function askWrite(handle){
+    if(!handle || !handle.requestPermission) return Promise.resolve(false);
+    return handle.requestPermission({mode:"readwrite"}).then(function(p){ return p === "granted"; }).catch(function(){ return false; });
+  }
+  function writeToDir(handle, text){
+    return handle.getFileHandle(REPO_FILE, {create:true})
+      .then(function(fh){ return fh.createWritable(); })
+      .then(function(w){ return w.write(text).then(function(){ return w.close(); }); });
+  }
+  function updateRepoState(){
+    var el = byId("cfRepoState");
+    if(!el) return;
+    if(!window.showDirectoryPicker){ el.textContent = "本地目录：当前浏览器不支持直接写入，可使用下载方式。"; return; }
+    getRepoHandle().then(function(h){
+      if(!h){ el.textContent = "本地目录：尚未绑定，点「写入本地目录」时选择个人 ISAD 仓库根目录。"; return; }
+      canWrite(h).then(function(ok){
+        el.textContent = ok ? "本地目录：已绑定，可一键写入 " + REPO_FILE + "。" : "本地目录：已绑定，写入时会请求重新授权。";
+      });
+    });
+  }
+  function saveToRepo(forcePick){
+    var text = rosterJson(false);
+    if(!hasRoster()){ openImport(); return; }
+    if(!window.showDirectoryPicker){
+      downloadJson(text);
+      toast("当前浏览器不支持直接写入目录，已下载 " + REPO_FILE);
+      return;
+    }
+    getRepoHandle().then(function(handle){
+      if(forcePick || !handle) return null;
+      return canWrite(handle).then(function(ok){
+        if(ok) return handle;
+        return askWrite(handle).then(function(ok2){ return ok2 ? handle : null; });
+      });
+    }).then(function(handle){
+      if(handle) return handle;
+      return window.showDirectoryPicker({id:"isad-repo", mode:"readwrite"}).then(function(picked){
+        return setRepoHandle(picked).then(function(){ return picked; });
+      });
+    }).then(function(handle){
+      if(!handle) return;
+      return writeToDir(handle, text).then(function(){
+        toast("已写入仓库目录：" + REPO_FILE);
+        updateRepoState();
+      });
+    }).catch(function(e){
+      if(e && e.name === "AbortError"){ toast("已取消导出", "warn"); return; }
+      downloadJson(text);
+      toast("直接写入失败，已改为下载 JSON", "warn");
+    });
+  }
+  function loadXlsxLib(){
+    if(window.XLSX) return Promise.resolve(window.XLSX);
+    if(state.xlsxPromise) return state.xlsxPromise;
+    state.xlsxPromise = new Promise(function(resolve, reject){
+      var s = document.createElement("script");
+      s.src = XLSX_LIB;
+      s.onload = function(){ window.XLSX ? resolve(window.XLSX) : reject(new Error("解析库未就绪")); };
+      s.onerror = function(){ state.xlsxPromise = null; reject(new Error("解析库加载失败")); };
+      document.head.appendChild(s);
+    });
+    return state.xlsxPromise;
+  }
+  function loadFromRepo(silent){
+    return fetch(ROSTER_URL + "?t=" + Date.now(), {cache:"no-store"})
+      .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function(data){
+        var arr = normalizeData(data);
+        if(!arr.length) throw new Error("仓库名单为空");
+        state.roster.学生 = arr.map(function(s, i){
+          return {
+            序号: s.序号 || (i + 1),
+            学号: trim(s.学号),
+            姓名: trim(s.姓名),
+            专业: trim(s.专业) || "未填写",
+            状态: STATUS.indexOf(s.状态) > -1 ? s.状态 : "正常",
+            备注: trim(s.备注)
+          };
+        });
+        state.roster.更新时间 = (data && data.更新时间) || new Date().toLocaleString("zh-CN");
+        saveLocal();
+        refreshRosterRows();
+        if(!silent) toast("已从仓库载入 " + arr.length + " 人");
+        return arr.length;
+      })
+      .catch(function(e){
+        if(!silent) toast("读取仓库名单失败：" + e.message, "warn");
+        throw e;
+      });
+  }
+
+  /* ---------------- 上传到个人 GitHub 仓库（GitHub Contents API，可配置目标仓库） ---------------- */
+  function toBase64(str){
+    if(window.TextEncoder){
+      var bytes = new TextEncoder().encode(str), bin = "";
+      for(var i = 0; i < bytes.length; i += 0x8000){
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(bin);
+    }
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+  function ghHeaders(token){
+    return {
+      "Authorization": "Bearer " + token,
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Content-Type": "application/json"
+    };
+  }
+  function encodeGhPath(path){
+    return String(path).split("/").map(encodeURIComponent).join("/");
+  }
+  function getOnlineSha(token, ownerRepo, branch, filePath){
+    var api = "https://api.github.com/repos/" + ownerRepo;
+    return fetch(api + "/contents/" + encodeGhPath(filePath) + "?ref=" + encodeURIComponent(branch), {headers:ghHeaders(token)})
+      .then(function(r){
+        if(r.status === 200) return r.json().then(function(j){ return j.sha || null; });
+        if(r.status === 404) return null;
+        if(r.status === 401) throw new Error("令牌无效或已过期");
+        if(r.status === 403) throw new Error("没有访问权限或请求过于频繁");
+        throw new Error("HTTP " + r.status);
+      });
+  }
+  function putOnline(token, ownerRepo, branch, filePath, text, sha, message){
+    var api = "https://api.github.com/repos/" + ownerRepo;
+    var payload = {message: message || ("ClassFlow: 归档 " + filePath), content: toBase64(text), branch: branch};
+    if(sha) payload.sha = sha;
+    return fetch(api + "/contents/" + encodeGhPath(filePath), {
+      method:"PUT", headers:ghHeaders(token), body:JSON.stringify(payload)
+    }).then(function(r){
+      return r.json().then(function(j){
+        var failed = (typeof r.status === "number") ? (r.status >= 400) : !r.ok;
+        if(failed) throw new Error(j.message || ("HTTP " + (r.status || "")));
+        return j;
+      });
+    });
+  }
+  function getToken(){
+    if(state.githubToken) return state.githubToken;
+    try { return sessionStorage.getItem(GH_TOKEN_KEY) || ""; } catch(e){ return ""; }
+  }
+  function openUploadModal(){
+    var token = getToken();
+    var body =
+      '<p class="cf-sub">将过程化课堂数据（名单考勤、弹幕、题目、答卷、点名记录、汇总表）按 <code>classroom-data/YYYY-MM-DD_&lt;课堂号&gt;/</code> 规范提交到你的个人 GitHub 仓库。</p>' +
+      '<label class="cf-field"><span>目标仓库（owner/repo，禁止直连课程生产库）</span>' +
+        '<input type="text" id="cfRepoTarget" placeholder="例如：yourname/isad-classflow-2503408001" value="' + esc(state.repoCfg.ownerRepo) + '">' +
+      '</label>' +
+      '<label class="cf-field"><span>目标分支</span>' +
+        '<input type="text" id="cfRepoBranch" value="' + esc(state.repoCfg.branch || "main") + '">' +
+      '</label>' +
+      '<label class="cf-check"><input type="checkbox" id="cfMaskSid"' + (state.repoCfg.maskSid ? " checked" : "") + '> 隐私脱敏：入仓时隐藏学号中间 4 位（推荐）</label>' +
+      '<label class="cf-field"><span>GitHub Personal Access Token（仅会话内存活）</span>' +
+        '<input type="password" id="cfToken" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" value="' + esc(token) + '">' +
+      '</label>' +
+      '<label class="cf-check"><input type="checkbox" id="cfRememberToken"' + (token ? " checked" : "") + '> 本次浏览器会话记住令牌（关闭标签页自动清除，绝不写入仓库）</label>' +
+      '<p class="cf-sub" id="cfUploadStatus">提示：也可点击「离线下载数据包」先在本地核验格式，无需 PAT。</p>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="downloadBundle">离线下载数据包</button>' +
+      '<button type="button" class="cf-btn" data-cf-modal="doUpload">归档并提交到 GitHub</button>';
+    openModal("过程化课堂数据入仓", body, foot);
+  }
+  function collectArchivePromise(){
+    var mask = byId("cfMaskSid") ? byId("cfMaskSid").checked : state.repoCfg.maskSid;
+    var p = (hasCloud() && cloud().exportRoomSnapshot)
+      ? cloud().exportRoomSnapshot().catch(function(){ return {room:"LOCAL", danmaku:[], questions:[], answers:[]}; })
+      : Promise.resolve({room:"LOCAL", danmaku:[], questions:[], answers:[]});
+    return p.then(function(snap){ return buildArchiveBundle(snap, mask); });
+  }
+  function performUpload(){
+    var ownerRepo = trim(byId("cfRepoTarget") && byId("cfRepoTarget").value);
+    var branch = trim(byId("cfRepoBranch") && byId("cfRepoBranch").value) || "main";
+    var mask = byId("cfMaskSid") ? byId("cfMaskSid").checked : true;
+    var token = trim(byId("cfToken") && byId("cfToken").value);
+    if(!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(ownerRepo)){
+      toast("请填写合法的目标仓库（如 username/isad-classflow-学号）", "warn"); return;
+    }
+    if(ownerRepo.toLowerCase() === PROTECTED_REPO.toLowerCase() && branch.toLowerCase() === "main"){
+      toast("安全拦截：禁止直接写入课程线上生产分支 " + PROTECTED_REPO + "@main", "warn"); return;
+    }
+    if(!token){ toast("请输入 GitHub 令牌", "warn"); return; }
+
+    state.repoCfg = {ownerRepo: ownerRepo, branch: branch, maskSid: mask};
+    saveRepoCfg();
+    state.githubToken = token;
+    try {
+      if(byId("cfRememberToken").checked) sessionStorage.setItem(GH_TOKEN_KEY, token);
+      else sessionStorage.removeItem(GH_TOKEN_KEY);
+    } catch(e){}
+
+    var status = byId("cfUploadStatus");
+    status.textContent = "正在汇总课堂过程数据…";
+    collectArchivePromise().then(function(bundle){
+      var seq = Promise.resolve();
+      var done = 0;
+      bundle.files.forEach(function(f){
+        seq = seq.then(function(){
+          status.textContent = "正在提交 (" + (done + 1) + "/" + bundle.files.length + ")：" + f.path;
+          return getOnlineSha(token, ownerRepo, branch, f.path).then(function(sha){
+            return putOnline(token, ownerRepo, branch, f.path, f.content, sha, "chore(classroom-data): 归档 " + f.path);
+          }).then(function(){ done++; });
+        });
+      });
+      return seq.then(function(){ return bundle; });
+    }).then(function(bundle){
+      var url = "https://github.com/" + ownerRepo + "/tree/" + encodeURIComponent(branch) + "/" + encodeGhPath(bundle.baseDir);
+      status.innerHTML = '✓ 已归档 ' + bundle.files.length + ' 个文件至 <code>' + esc(bundle.baseDir) + '</code> · <a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看仓库目录 →</a>';
+      status.className = "cf-sub cf-ok-inline";
+      toast("课堂过程数据已入仓");
+    }).catch(function(e){
+      var msg = (e && e.message) || "未知错误";
+      if(msg.indexOf("fetch") > -1 || msg.indexOf("Failed") > -1) msg = "网络请求失败，请检查网络后重试";
+      status.textContent = "提交失败：" + msg;
+      status.className = "cf-sub";
+      toast("提交失败：" + msg, "warn");
+    });
+  }
+
+  /* ---------------- 悬浮条 ---------------- */
+  function initDock(){
+    if(byId("cfDock")) return;
+    var dock = document.createElement("aside");
+    dock.id = "cfDock";
+    dock.className = "cf-dock";
+    dock.setAttribute("aria-label", "ClassFlow 课堂工具");
+    dock.innerHTML =
+      '<div class="cf-tools" id="cfTools" hidden>' +
+        '<button type="button" class="cf-tool" data-cf="roster"><span class="cf-ico">名</span><span>名单</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="live"><span class="cf-ico">互</span><span>互动</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="danmaku" aria-pressed="false"><span class="cf-ico">弹</span><span>弹幕</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="export" title="归档过程化课堂数据到 GitHub"><span class="cf-ico">云</span><span>入仓</span></button>' +
+      '</div>' +
+      '<button type="button" class="cf-toggle" id="cfToggle" aria-expanded="false" aria-controls="cfTools" aria-label="展开 ClassFlow 课堂工具">' +
+        '<span class="cf-mark">CF</span><span class="cf-name">ClassFlow</span><span class="cf-arrow" aria-hidden="true">›</span>' +
+      '</button>';
+    document.body.appendChild(dock);
+
+    byId("cfToggle").addEventListener("click", function(){
+      var tools = byId("cfTools");
+      var open = tools.hidden;
+      tools.hidden = !open;
+      dock.classList.toggle("open", open);
+      this.setAttribute("aria-expanded", String(open));
+      this.setAttribute("aria-label", (open ? "收起" : "展开") + " ClassFlow 课堂工具");
+      if(open && !hasRoster() && isHomepage()){
+        var prompted = false;
+        try { prompted = sessionStorage.getItem(SESSION_KEY) === "1"; } catch(e){}
+        if(!prompted){
+          try { sessionStorage.setItem(SESSION_KEY, "1"); } catch(e){}
+          openImport();
+        }
+      }
+    });
+
+    dock.addEventListener("click", function(e){
+      var btn = e.target.closest ? e.target.closest(".cf-tool") : null;
+      if(!btn) return;
+      var action = btn.getAttribute("data-cf");
+      if(action === "roster"){ hasRoster() ? openRoster() : openImport(); }
+      else if(action === "live") openLiveEntry();
+      else if(action === "danmaku") toggleDanmaku(btn);
+      else if(action === "practice") openPractice();
+      else if(action === "export") openUploadModal();
+    });
+  }
+
+  /* ---------------- 弹窗 ---------------- */
+  function ensureModal(){
+    if(state.modal) return state.modal;
+    var m = document.createElement("div");
+    m.className = "cf-modal";
+    m.id = "cfModal";
+    m.hidden = true;
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-modal", "true");
+    m.setAttribute("aria-labelledby", "cfModalTitle");
+    m.innerHTML =
+      '<div class="cf-modal-card">' +
+        '<header class="cf-modal-head"><h3 class="cf-modal-title" id="cfModalTitle"></h3>' +
+        '<button type="button" class="cf-modal-close" data-cf-modal="close" aria-label="关闭弹窗">×</button></header>' +
+        '<div class="cf-modal-body"></div><footer class="cf-modal-foot"></footer>' +
+      '</div>';
+    document.body.appendChild(m);
+    state.modal = m;
+    m.addEventListener("click", function(e){
+      if(e.target === m) closeModal();
+    });
+    m.querySelector(".cf-modal-close").addEventListener("click", closeModal);
+    document.addEventListener("keydown", function(e){
+      if(!state.modal || state.modal.hidden) return;
+      if(e.key === "Escape"){ closeModal(); return; }
+      if(e.key !== "Tab") return;
+      var f = state.modal.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]');
+      if(!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+      else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    });
+    return m;
+  }
+  function wireFoot(){
+    var foot = state.modal.querySelector(".cf-modal-foot");
+    function handle(e){
+      var b = e.target.closest ? e.target.closest("[data-cf-modal]") : null;
+      if(!b) return;
+      var a = b.getAttribute("data-cf-modal");
+      if(a === "close") closeModal();
+      else if(a === "liveEnter") enterLive();
+      else if(a === "genSessionCode"){
+        var code = cloud().generateSessionCode();
+        var box = byId("cfSessionCodeHint");
+        if(box) box.textContent = "已生成本次会话一次性课堂码：" + code + "（仅存于本标签页 sessionStorage，关闭即失效）";
+        var inp = byId("cfTeacherCode");
+        if(inp) inp.value = code;
+      }
+      else if(a === "liveSwitch"){ cloud().clearIdentity(); stopLiveSync(); closeModal(); openLiveEntry(); }
+      else if(a === "liveReconnect"){
+        state.live.degraded = false;
+        if(state.live.dmStop && state.live.dmStop.triggerNow) state.live.dmStop.triggerNow();
+        if(state.live.qStop && state.live.qStop.triggerNow) state.live.qStop.triggerNow();
+        toast("正在尝试重新连接同步…");
+        updateSyncBanner();
+      }
+      else if(a === "livePublish"){
+        var stem = byId("cfQStem"), opts = byId("cfQOpts"), ans = byId("cfQAnswer");
+        if(!stem || !stem.value.trim()){ toast("请输入题干", "warn"); return; }
+        var list = opts.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+        if(list.length < 2){ toast("至少填写两个选项", "warn"); return; }
+        var ansIdx = parseInt(ans.value, 10) || 0;
+        cloud().publishQuestion({stem:stem.value, options:list, answer_index:ansIdx}).then(function(rows){
+          var qid = rows && rows[0] && rows[0].id;
+          if(qid){
+            state.questionMeta[String(qid)] = {answer_index: ansIdx, stem: stem.value.trim(), options: list};
+            saveQMeta();
+          }
+          toast("题目已发布给学生端"); stem.value = ""; opts.value = ""; refreshTeacherList();
+        }).catch(function(err){ toast(err.message, "warn"); });
+      }
+      else if(a === "liveSend") sendLive();
+      else if(a === "liveBack") openTeacherPanel(liveIdentity());
+      else if(a === "rollCall") openRollCallModal();
+      else if(a === "doRollCall") runRollCallInModal();
+      else if(a === "save") openUploadModal();
+      else if(a === "doUpload") performUpload();
+      else if(a === "downloadBundle"){
+        collectArchivePromise().then(function(bundle){
+          downloadText("classroom-archive-" + todayStr() + ".json", JSON.stringify(bundle, null, 2));
+          toast("已离线导出过程化数据包（" + bundle.files.length + " 个规范文件）");
+        });
+      }
+      else if(a === "localSave") saveToRepo();
+      else if(a === "download"){ downloadJson(rosterJson(false)); toast("已下载 选课名单.json"); }
+      else if(a === "roster") openRoster();
+      else if(a === "import") openImport();
+      else if(a === "reload") loadFromRepo(false).catch(function(){});
+      else if(a === "rebind") saveToRepo(true);
+      else if(a === "send"){
+        var input = byId("cfDanmakuText");
+        if(input && input.value.trim()){ shoot(input.value.trim()); input.value = ""; input.focus(); }
+        else toast("请输入弹幕内容", "warn");
+      }
+      else if(a === "stop"){
+        var dockBtn = document.querySelector('#cfDock [data-cf="danmaku"]');
+        closeModal();
+        toggleDanmaku(dockBtn);
+      }
+      else if(a === "clear"){
+        if(confirm("确定清空本机名单吗？仓库中的 JSON 文件不会被删除。")){
+          state.roster.学生 = [];
+          state.roster.更新时间 = "";
+          saveLocal();
+          closeModal();
+          toast("名单已清空");
+        }
+      }
+    }
+    foot.onclick = handle;
+    var mb = state.modal.querySelector(".cf-modal-body");
+    if(mb) mb.addEventListener("click", handle);
+  }
+  function openModal(title, bodyHtml, footHtml){
+    var m = ensureModal();
+    state.lastFocus = document.activeElement;
+    m.querySelector(".cf-modal-title").textContent = title;
+    var oldBody = m.querySelector(".cf-modal-body");
+    var freshBody = oldBody.cloneNode(false);
+    oldBody.parentNode.replaceChild(freshBody, oldBody);
+    freshBody.innerHTML = bodyHtml;
+    m.querySelector(".cf-modal-foot").innerHTML = footHtml || "";
+    m.hidden = false;
+    document.body.classList.add("cf-lock");
+    wireFoot();
+    var f = m.querySelector(".cf-modal-body button, .cf-modal-body input, .cf-modal-body textarea, .cf-modal-body select");
+    if(f) f.focus();
+    return m;
+  }
+  function closeModal(){
+    if(!state.modal || state.modal.hidden) return;
+    state.modal.hidden = true;
+    document.body.classList.remove("cf-lock");
+    if(state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
+    state.lastFocus = null;
+  }
+
+  /* ---------------- [A1] 导入名单（高亮重复、非法行号、专业缺省、成功/跳过汇总） ---------------- */
+  function openImport(){
+    var body =
+      '<p class="cf-sub">支持 Excel 复制粘贴、<b>.xls / .xlsx</b>、CSV / TSV / TXT / JSON；自动检测重复学号、校验 8–12 位数字学号并补全缺失专业为“未填写”。</p>' +
+      '<label class="cf-field"><span>粘贴名单</span><textarea id="cfInput" rows="8" spellcheck="false" placeholder="序号,学号,姓名,专业&#10;1,2503408001,张三,信息资源管理&#10;2,2503408002,李四,"></textarea></label>' +
+      '<label class="cf-field"><span>或选择文件（.xls / .xlsx / .csv / .tsv / .txt / .json）</span><input type="file" id="cfFile" accept=".xls,.xlsx,.csv,.tsv,.txt,.json,text/csv,application/json,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>' +
+      '<p class="cf-sub" id="cfRepoState"></p>' +
+      '<div id="cfPreview" class="cf-preview" hidden></div>';
+    var foot =
+      '<label class="cf-check"><input type="radio" name="cfMode" value="replace" checked> 替换现有名单</label>' +
+      '<label class="cf-check"><input type="radio" name="cfMode" value="append"' + (hasRoster() ? "" : " disabled") + '> 追加到现有名单</label>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
+      '<button type="button" class="cf-btn" id="cfParse">解析并校验预览</button>';
+    openModal("导入选课名单", body, foot);
+    updateRepoState();
+
+    byId("cfFile").addEventListener("change", function(e){
+      var file = e.target.files && e.target.files[0];
+      if(!file) return;
+      var name = file.name.toLowerCase();
+      var reader = new FileReader();
+      if(/\.(xls|xlsx)$/.test(name)){
+        reader.onload = function(){
+          loadXlsxLib().then(function(XLSX){
+            var wb = XLSX.read(new Uint8Array(reader.result), {type:"array"});
+            var sheet = wb.SheetNames[0];
+            if(!sheet) throw new Error("工作簿中没有工作表");
+            var csv = XLSX.utils.sheet_to_csv(wb.Sheets[sheet], {blankrows:false});
+            byId("cfInput").value = csv;
+            toast("已读取工作表“" + sheet + "”，请点击“解析并校验预览”");
+          }).catch(function(err){
+            toast("Excel 读取失败：" + err.message + "；可另存为 CSV 后导入", "warn");
+          });
+        };
+        reader.onerror = function(){ toast("文件读取失败", "warn"); };
+        reader.readAsArrayBuffer(file);
+        return;
+      }
+      reader.onload = function(){ byId("cfInput").value = String(reader.result || ""); toast("文件已读入，请点击“解析并校验预览”"); };
+      reader.onerror = function(){ toast("文件读取失败", "warn"); };
+      reader.readAsText(file, "UTF-8");
+    });
+    byId("cfParse").addEventListener("click", function(){
+      var text = byId("cfInput").value;
+      if(!text.trim()){ toast("请先粘贴名单或选择文件", "warn"); return; }
+      var parsed;
+      try { parsed = parseRosterText(text); }
+      catch(err){ toast(err.message, "warn"); return; }
+      if(!parsed.rows.length){ toast("没有读到数据行", "warn"); return; }
+      renderPreview(parsed);
+    });
+  }
+  function currentMappingFromPreview(){
+    var mapping = {};
+    var box = byId("cfPreview");
+    if(!box) return mapping;
+    Array.prototype.forEach.call(box.querySelectorAll("select[data-col]"), function(s){
+      if(s.value) mapping[s.value] = parseInt(s.getAttribute("data-col"), 10);
+    });
+    return mapping;
+  }
+  function renderPreview(parsed){
+    var box = byId("cfPreview");
+    if(!box) return;
+    var guess = guessMapping(parsed);
+    var keys = ["序号", "学号", "姓名", "专业", "状态", "备注"];
+    var selects = parsed.header.map(function(h, i){
+      return '<select data-col="' + i + '" aria-label="第' + (i + 1) + '列映射">' +
+        '<option value="">不使用</option>' +
+        keys.map(function(k){ return '<option value="' + k + '"' + (guess[k] === i ? " selected" : "") + '>' + k + "</option>"; }).join("") +
+        "</select>";
+    }).join("");
+
+    function paintValidation(mapping){
+      var modeEl = document.querySelector('input[name="cfMode"]:checked');
+      var existing = (modeEl && modeEl.value === "append") ? state.roster.学生 : [];
+      var check = validateRosterRows(parsed, mapping, existing);
+      var head = "<tr><th>行号</th>" + selects + "<th>校验状态</th></tr>" +
+        "<tr><th>#</th>" + parsed.header.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "<th>说明</th></tr>";
+      var body = parsed.rows.slice(0, 12).map(function(row, idx){
+        var meta = check.rowMeta[idx] || {line: idx + 1, status: "ok", type: "ok", message: ""};
+        var rowStyle = meta.status === "skip"
+          ? ' style="background:#fee2e2;color:#991b1b;"'
+          : (meta.majorFilled ? ' style="background:#fef3c7;"' : "");
+        var cells = row.map(function(c, ci){
+          var text = esc(c);
+          if(mapping.专业 === ci && !trim(c)) text = '<em>未填写（自动补全）</em>';
+          return "<td>" + text + "</td>";
+        }).join("");
+        var badge = meta.status === "skip"
+          ? ("✕ " + esc(meta.message))
+          : (meta.majorFilled ? "⚠ 专业已补“未填写”" : "✓ 正常");
+        return "<tr" + rowStyle + "><td>" + meta.line + "</td>" + cells + "<td>" + badge + "</td></tr>";
+      }).join("");
+
+      var issuesHtml = check.skipped.length
+        ? '<div class="cf-sub" style="color:#991b1b;margin-top:6px;"><b>异常行提示（共 ' + check.skipped.length + ' 行将被跳过）：</b><br>' +
+          check.skipped.slice(0, 8).map(function(x){ return "· 第 " + x.line + " 行：" + esc(x.reason) + (x.sid ? "（学号：" + esc(x.sid) + "）" : ""); }).join("<br>") +
+          (check.skipped.length > 8 ? "<br>· …其余 " + (check.skipped.length - 8) + " 行略" : "") + "</div>"
+        : '<div class="cf-sub" style="color:#065f46;margin-top:6px;">✓ 全部数据校验通过，无重复或非法学号。</div>';
+
+      box.innerHTML =
+        '<div class="cf-preview-head">共识别 ' + parsed.rows.length + ' 行 · 预校验：<b>' + esc(check.summaryText) + '</b>' +
+          (check.filledMajorCount ? (' · 自动补全专业 ' + check.filledMajorCount + ' 行') : "") + '</div>' +
+        '<div class="cf-table-scroll"><table class="cf-table cf-preview-table"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>" +
+        issuesHtml +
+        '<button type="button" class="cf-btn" id="cfConfirm">确认导入（' + check.valid.length + ' 行）</button>';
+      box.hidden = false;
+      Array.prototype.forEach.call(box.querySelectorAll("select[data-col]"), function(s){
+        var ci = parseInt(s.getAttribute("data-col"), 10);
+        Object.keys(mapping).forEach(function(k){ if(mapping[k] === ci) s.value = k; });
+        s.addEventListener("change", function(){ paintValidation(currentMappingFromPreview()); });
+      });
+      byId("cfConfirm").addEventListener("click", function(){ confirmImport(parsed); });
+    }
+
+    paintValidation(guess);
+    box.scrollIntoView({behavior:"smooth", block:"nearest"});
+  }
+  function confirmImport(parsed){
+    var mapping = currentMappingFromPreview();
+    if(mapping.学号 === undefined && mapping.姓名 === undefined){
+      toast("请至少指定“学号”或“姓名”列", "warn"); return;
+    }
+    var mode = "replace";
+    var checked = document.querySelector('input[name="cfMode"]:checked');
+    if(checked) mode = checked.value;
+    if(mode === "append" && !hasRoster()) mode = "replace";
+
+    var existing = mode === "append" ? state.roster.学生.slice() : [];
+    var report = validateRosterRows(parsed, mapping, existing);
+    if(!report.valid.length){
+      toast("没有可导入的有效行（" + report.summaryText + "）", "warn"); return;
+    }
+    var list = existing.concat(report.valid);
+    list.forEach(function(s, i){ s.序号 = i + 1; });
+    state.roster.学生 = list;
+    state.roster.更新时间 = new Date().toLocaleString("zh-CN");
+    saveLocal();
+    var json = rosterJson(false);
+    downloadJson(json);
+    showImportSuccess(report, json);
+  }
+  function showImportSuccess(report, json){
+    var m = state.modal;
+    m.querySelector(".cf-modal-title").textContent = "导入完成";
+    var skipHtml = report.skipped.length
+      ? '<p class="cf-sub" style="color:#991b1b;">跳过明细：' + report.skipped.slice(0, 6).map(function(x){
+          return "第" + x.line + "行(" + esc(x.reason) + ")";
+        }).join("；") + "</p>"
+      : "";
+    m.querySelector(".cf-modal-body").innerHTML =
+      '<div class="cf-ok"><b>✓ 导入汇总：' + esc(report.summaryText) + "</b>" +
+      (report.filledMajorCount ? ("<p>其中 " + report.filledMajorCount + " 行缺失专业已自动补全为「未填写」。</p>") : "") +
+      skipHtml +
+      "<p>已生成 <code>选课名单.json</code> 并自动下载了一份；点击「过程化数据入仓」可按规范归档至个人仓库。</p></div>" +
+      '<pre class="cf-json-preview">' + esc(json.slice(0, 1200)) + (json.length > 1200 ? "\n…" : "") + "</pre>";
+    m.querySelector(".cf-modal-foot").innerHTML =
+      '<button type="button" class="cf-btn" data-cf-modal="save">过程化数据入仓</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="localSave">写入本地目录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="download">重新下载 JSON</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="roster">查看全班名单</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    wireFoot();
+  }
+
+  /* ---------------- 全班名单、考勤与可复现随机点名 ---------------- */
+  function statsHtml(){
+    var c = {全部:state.roster.学生.length};
+    STATUS.forEach(function(s){ c[s] = 0; });
+    state.roster.学生.forEach(function(s){
+      var k = STATUS.indexOf(s.状态) > -1 ? s.状态 : "正常";
+      c[k]++;
+    });
+    var keys = ["全部"].concat(STATUS);
+    return '<div class="cf-stats">' + keys.map(function(k){
+      return '<span class="cf-stat">' + k + " <b>" + c[k] + "</b></span>";
+    }).join("") + "</div>";
+  }
+  function rowsHtml(){
+    var kw = state.rosterView.keyword.toLowerCase();
+    var filter = state.rosterView.filter;
+    var rows = [];
+    state.roster.学生.forEach(function(s, i){
+      if(filter !== "全部" && (STATUS.indexOf(s.状态) > -1 ? s.状态 : "正常") !== filter) return;
+      var hay = [s.序号, s.学号, s.姓名, s.专业, s.备注].join(" ").toLowerCase();
+      if(kw && hay.indexOf(kw) < 0) return;
+      rows.push({i:i, s:s});
+    });
+    if(!rows.length) return '<tr><td colspan="6" class="cf-empty">没有符合条件的学生</td></tr>';
+    return rows.map(function(r){
+      var s = r.s, st = STATUS.indexOf(s.状态) > -1 ? s.状态 : "正常";
+      return "<tr>" +
+        "<td>" + esc(s.序号) + "</td>" +
+        "<td>" + esc(s.学号) + "</td>" +
+        "<td><b>" + esc(s.姓名) + "</b></td>" +
+        "<td>" + esc(s.专业 || "未填写") + "</td>" +
+        '<td><select class="cf-status cf-s-' + STATUS_CODE[st] + '" data-status="' + r.i + '" aria-label="' + esc(s.姓名) + '的考勤状态">' +
+          STATUS.map(function(k){ return '<option value="' + k + '"' + (k === st ? " selected" : "") + ">" + k + "</option>"; }).join("") +
+        "</select></td>" +
+        '<td><input class="cf-remark" data-remark="' + r.i + '" value="' + esc(s.备注) + '" placeholder="备注" aria-label="' + esc(s.姓名) + '的备注"></td>' +
+      "</tr>";
+    }).join("");
+  }
+  function refreshRosterRows(){
+    var m = state.modal;
+    if(!m || m.hidden) return;
+    var body = m.querySelector(".cf-modal-body");
+    var tbody = byId("cfRosterRows");
+    if(!body || !tbody) return;
+    tbody.innerHTML = rowsHtml();
+    var stats = byId("cfStats");
+    if(stats) stats.innerHTML = statsHtml();
+    Array.prototype.forEach.call(body.querySelectorAll(".cf-chip"), function(chip){
+      chip.classList.toggle("on", chip.getAttribute("data-filter") === state.rosterView.filter);
+    });
+  }
+  function openRoster(){
+    state.rosterView = {filter:"全部", keyword:""};
+    var body =
+      '<div id="cfStats">' + statsHtml() + "</div>" +
+      '<div class="cf-toolbar"><input id="cfSearch" class="cf-search" type="search" placeholder="搜索学号 / 姓名 / 专业" aria-label="搜索名单">' +
+      '<div class="cf-chips">' + ["全部"].concat(STATUS).map(function(k){
+        return '<button type="button" class="cf-chip' + (k === "全部" ? " on" : "") + '" data-filter="' + k + '">' + k + "</button>";
+      }).join("") + "</div></div>" +
+      '<div class="cf-table-scroll"><table class="cf-table"><thead><tr>' +
+        "<th>序号</th><th>学号</th><th>姓名</th><th>专业</th><th>状态</th><th>备注</th>" +
+      "</tr></thead><tbody id=\"cfRosterRows\">" + rowsHtml() + "</tbody></table></div>" +
+      '<p class="cf-sub" id="cfRepoState"></p>' +
+      '<p class="cf-sub">状态与备注保存在本机浏览器，可通过「过程化数据入仓」同步至个人仓库。更新时间：' + esc(state.roster.更新时间 || "—") + "</p>";
+    var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="rollCall">公平随机点名</button>' +
+      '<button type="button" class="cf-btn" data-cf-modal="save">过程化数据入仓</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="localSave">写入本地目录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="download">下载 JSON</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="reload">从仓库载入</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="import">重新导入</button>' +
+      '<button type="button" class="cf-btn danger" data-cf-modal="clear">清空名单</button>';
+    var m = openModal("全班名单 · 考勤与公平点名", body, foot);
+    updateRepoState();
+    var mb = m.querySelector(".cf-modal-body");
+    mb.addEventListener("input", function(e){
+      if(e.target.id === "cfSearch"){
+        state.rosterView.keyword = e.target.value.trim();
+        refreshRosterRows();
+      }
+      if(e.target.matches && e.target.matches("[data-remark]")){
+        var i = parseInt(e.target.getAttribute("data-remark"), 10);
+        if(state.roster.学生[i]){
+          state.roster.学生[i].备注 = e.target.value;
+          state.roster.更新时间 = new Date().toLocaleString("zh-CN");
+          saveLocal();
+        }
+      }
+    });
+    mb.addEventListener("change", function(e){
+      if(!e.target.matches || !e.target.matches("[data-status]")) return;
+      var i = parseInt(e.target.getAttribute("data-status"), 10);
+      var s = state.roster.学生[i];
+      if(!s) return;
+      s.状态 = e.target.value;
+      s.备注 = s.备注 || "";
+      state.roster.更新时间 = new Date().toLocaleString("zh-CN");
+      saveLocal();
+      e.target.className = "cf-status cf-s-" + (STATUS_CODE[s.状态] || "other");
+      refreshRosterRows();
+      toast(s.姓名 + " 已标记为“" + s.状态 + "”");
+    });
+    mb.addEventListener("click", function(e){
+      var chip = e.target.closest ? e.target.closest("[data-filter]") : null;
+      if(!chip) return;
+      state.rosterView.filter = chip.getAttribute("data-filter");
+      refreshRosterRows();
+    });
+  }
+  function openRollCallModal(){
+    var defaultSeed = todayStr() + "-" + ((liveIdentity() && liveIdentity().room) || "ISAD-TEST") + "-R" + (state.rollCallLog.length + 1);
+    var body =
+      '<p class="cf-sub">基于 Mulberry32 确定性伪随机算法：相同种子与出勤名单必产出同一结果（可复现）；已点名学生权重按 <code>1/(1+被点次数)</code> 递减，保障答题机会均等，自动排除请假/缺勤人员。</p>' +
+      '<label class="cf-field"><span>可复现随机种子（Seed）</span><input id="cfRollSeed" type="text" value="' + esc(defaultSeed) + '"></label>' +
+      '<div id="cfRollResult" class="cf-ok" hidden></div>' +
+      '<h4 class="cf-h4">点名审计日志（最近 10 条）</h4>' +
+      '<div id="cfRollLog" class="cf-live-list">' + renderRollCallLogHtml() + '</div>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="roster">返回名单</button>' +
+      '<button type="button" class="cf-btn" data-cf-modal="doRollCall">执行公平点名</button>';
+    openModal("可复现公平随机点名", body, foot);
+  }
+  function renderRollCallLogHtml(){
+    if(!state.rollCallLog.length) return '<div class="cf-empty">暂无点名记录</div>';
+    return state.rollCallLog.slice(-10).reverse().map(function(x){
+      return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(x.name) + '（' + esc(maskStudentId(x.sid)) + '）</span>' +
+        '<span class="cf-dm-text">种子：' + esc(x.seed) + ' · 权重 ' + Number(x.weight).toFixed(2) + '</span></div>';
+    }).join("");
+  }
+  function runRollCallInModal(){
+    var seed = trim(byId("cfRollSeed") && byId("cfRollSeed").value) || (todayStr() + "-ISAD");
+    var counts = {};
+    state.rollCallLog.forEach(function(x){ counts[String(x.sid)] = (counts[String(x.sid)] || 0) + 1; });
+    var res = seededRollCall(state.roster.学生, seed, counts);
+    var box = byId("cfRollResult");
+    if(!res){
+      toast("没有可点名的在勤学生（请先导入名单）", "warn"); return;
+    }
+    state.rollCallLog.push({
+      seed: res.seed,
+      sid: res.picked.学号,
+      name: res.picked.姓名,
+      weight: res.weight,
+      eligibleCount: res.eligibleCount,
+      timestamp: res.timestamp
+    });
+    saveRollCallLog();
+    if(box){
+      box.hidden = false;
+      box.innerHTML = '<b>抽中同学：' + esc(res.picked.姓名) + '（' + esc(maskStudentId(res.picked.学号)) + ' · ' + esc(res.picked.专业) + '）</b>' +
+        '<p class="cf-sub">种子：<code>' + esc(res.seed) + '</code> · 在勤候选 ' + res.eligibleCount + ' 人 · 公平权重 ' + res.weight.toFixed(2) + '</p>';
+    }
+    var logEl = byId("cfRollLog");
+    if(logEl) logEl.innerHTML = renderRollCallLogHtml();
+    byId("cfRollSeed").value = todayStr() + "-" + ((liveIdentity() && liveIdentity().room) || "ISAD-TEST") + "-R" + (state.rollCallLog.length + 1);
+  }
+
+  /* ---------------- [A2 + A3] 云端师生互动 ---------------- */
+  function hasCloud(){ return !!cloud(); }
+  function liveIdentity(){ return hasCloud() ? cloud().getIdentity() : null; }
+
+  function openLiveEntry(){
+    if(!hasCloud()){ toast("互动模块未加载", "warn"); return; }
+    var id = liveIdentity();
+    if(id){ openLivePanel(); return; }
+    var mockChecked = cloud().isMockMode() ? " checked" : "";
+    var body =
+      '<p class="cf-sub">输入课堂号与昵称即可进入；同一课堂号内学生弹幕与答题自动去重并秒级同步。</p>' +
+      '<label class="cf-check"><input type="checkbox" id="cfMockMode"' + mockChecked + '> 本地 Mock 沙箱模式（考试演示/自测推荐，绝不写入线上生产库）</label>' +
+      '<label class="cf-field"><span>身份</span><select id="cfLiveRole">' +
+        '<option value="student">学生（发弹幕 / 答题）</option>' +
+        '<option value="teacher">教师（发布题目 / 管理弹幕 / 统计）</option>' +
+      '</select></label>' +
+      '<label class="cf-field"><span>课堂号</span><input id="cfLiveRoom" type="text" maxlength="24" value="' + esc(cloud().config.defaultRoom) + '" placeholder="ISAD-TEST"></label>' +
+      '<label class="cf-field"><span>昵称 / 姓名</span><input id="cfLiveName" type="text" maxlength="40" placeholder="例如：张三"></label>' +
+      '<div id="cfTeacherGate" hidden>' +
+        '<label class="cf-field"><span>教师口令 / 一次性课堂码</span><input id="cfTeacherCode" type="password" autocomplete="off" placeholder="输入教师口令或下方生成的一次性课堂码"></label>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="genSessionCode">生成本次会话一次性课堂码</button>' +
+        '<p class="cf-sub" id="cfSessionCodeHint"></p>' +
+        '<p class="cf-sub"><b>安全边界说明：</b>已移除前端明文口令，改用加盐 SHA-256 哈希与一次性课堂码校验，且源码与控制台不输出凭据。因纯静态站无自建鉴权后端，该机制仅防源码直视与普通误入；严格生产鉴权需接入 OAuth / 服务端 JWT。</p>' +
+      '</div>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
+      '<button type="button" class="cf-btn" data-cf-modal="liveEnter">进入课堂</button>';
+    openModal("进入课堂互动", body, foot);
+    var role = byId("cfLiveRole");
+    role.addEventListener("change", function(){ byId("cfTeacherGate").hidden = role.value !== "teacher"; });
+  }
+  function enterLive(){
+    var mockEl = byId("cfMockMode");
+    if(mockEl) cloud().enableMockMode(mockEl.checked);
+    var role = byId("cfLiveRole").value;
+    var room = byId("cfLiveRoom").value.trim();
+    var name = byId("cfLiveName").value.trim();
+    if(!name){ toast("请输入昵称", "warn"); return; }
+    if(role === "teacher" && !cloud().checkTeacherCode(byId("cfTeacherCode").value)){
+      toast("教师身份校验失败（口令或一次性课堂码不匹配）", "warn"); return;
+    }
+    cloud().setIdentity(role, room, name);
+    startLiveSync();
+    openLivePanel();
+    toast("已进入课堂：" + (room || cloud().config.defaultRoom) + (cloud().isMockMode() ? "（本地 Mock）" : ""));
+  }
+  function updateSyncBanner(){
+    var el = byId("cfSyncStatus");
+    if(!el) return;
+    if(state.live.degraded){
+      el.innerHTML = '<span style="color:#991b1b;">⚠ 云端同步连续失败，已降级暂停空转。</span> <button type="button" class="cf-btn ghost" data-cf-modal="liveReconnect">手动重连</button>';
+    }else{
+      el.textContent = "同步状态：正常（ID 去重已启用，切回标签页自动补拉）";
+    }
+  }
+  function stopLiveSync(){
+    if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
+    if(state.live.qStop){ state.live.qStop(); state.live.qStop = null; }
+    state.live.degraded = false;
+  }
+  function bindVisibilityCatchUp(){
+    if(state.live.visibilityBound || typeof document === "undefined") return;
+    state.live.visibilityBound = true;
+    document.addEventListener("visibilitychange", function(){
+      if(document.visibilityState === "visible" && liveIdentity()){
+        if(state.live.dmStop && state.live.dmStop.triggerNow) state.live.dmStop.triggerNow();
+        if(state.live.qStop && state.live.qStop.triggerNow) state.live.qStop.triggerNow();
+      }
+    });
+  }
+  function startLiveSync(){
+    stopLiveSync();
+    var id = liveIdentity();
+    if(!id || !hasCloud()) return;
+    state.live.lastDm = 0;
+    state.live.lastQ = 0;
+    state.live.seenDmIds = {};
+    state.live.seenQIds = {};
+    state.live.degraded = false;
+    bindVisibilityCatchUp();
+
+    var pollHooks = {
+      intervalMs: cloud().config.pollMs || 2000,
+      maxFailures: 3,
+      onDegrade: function(){
+        state.live.degraded = true;
+        toast("网络异常，云端轮询已自动降级停止，请点击重连", "warn");
+        updateSyncBanner();
+      },
+      onRecover: function(){
+        state.live.degraded = false;
+        updateSyncBanner();
+      }
+    };
+
+    state.live.dmStop = cloud().poll(function(){
+      return cloud().fetchDanmaku(state.live.lastDm).then(function(rows){
+        if(!rows || !rows.length) return;
+        var hasNew = false;
+        rows.forEach(function(r){
+          var rid = Number(r.id);
+          if(state.live.seenDmIds[rid]) return;
+          state.live.seenDmIds[rid] = true;
+          hasNew = true;
+          state.live.lastDm = Math.max(state.live.lastDm, rid);
+          if(r.visible !== false && (id.role === "teacher" || r.nickname !== id.nickname)) shoot(r.content);
+        });
+        if(hasNew && id.role === "teacher") refreshTeacherList();
+      });
+    }, pollHooks);
+
+    state.live.qStop = cloud().poll(function(){
+      return cloud().fetchQuestions(state.live.lastQ).then(function(rows){
+        if(!rows || !rows.length) return;
+        var fresh = [];
+        rows.forEach(function(r){
+          var rid = Number(r.id);
+          if(state.live.seenQIds[rid]) return;
+          state.live.seenQIds[rid] = true;
+          state.live.lastQ = Math.max(state.live.lastQ, rid);
+          fresh.push(r);
+        });
+        if(!fresh.length) return;
+        if(id.role === "student") showIncomingQuestion(fresh[fresh.length - 1]);
+        else refreshTeacherList();
+      });
+    }, pollHooks);
+  }
+
+  function refreshTeacherList(){
+    var m = state.modal;
+    if(!m || m.hidden) return;
+    var box = byId("cfLiveDmList");
+    if(box){
+      cloud().fetchDanmaku(0, 100).then(function(rows){
+        box.innerHTML = rows.length ? rows.slice().reverse().map(function(r){
+          return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(r.nickname) + "</span>" +
+            '<span class="cf-dm-text">' + esc(r.content) + "</span>" +
+            (r.visible !== false ? '<button type="button" class="cf-dm-hide" data-hide="' + r.id + '">隐藏</button>' : '<span class="cf-dm-hidden">已隐藏</span>') +
+            "</div>";
+        }).join("") : '<div class="cf-empty">暂无弹幕</div>';
+      }).catch(function(){});
+    }
+    var qbox = byId("cfLiveQuestionList");
+    if(qbox){
+      cloud().fetchQuestions(0).then(function(rows){
+        qbox.innerHTML = rows.length ? rows.slice().reverse().map(function(r){
+          var opts = parseOptions(r.options);
+          return '<div class="cf-q-row"><b>#' + r.id + " " + esc(r.stem) + "</b>" +
+            '<span class="cf-sub">' + opts.map(function(o, i){ return "ABCD"[i] + ". " + esc(o); }).join(" · ") + "</span>" +
+            '<button type="button" class="cf-btn ghost" data-stats="' + r.id + '">答题统计</button>' +
+            '<button type="button" class="cf-btn ghost" data-withdraw="' + r.id + '">撤回</button></div>';
+        }).join("") : '<div class="cf-empty">暂无已发布题目</div>';
+      }).catch(function(){});
+    }
+  }
+  function parseOptions(raw){
+    if(Array.isArray(raw)) return raw;
+    try { var a = JSON.parse(raw || "[]"); return Array.isArray(a) ? a : []; } catch(e){ return []; }
+  }
+  function openLivePanel(){
+    var id = liveIdentity();
+    if(!id) return openLiveEntry();
+    if(id.role === "teacher") openTeacherPanel(id);
+    else openStudentPanel(id);
+  }
+  function openTeacherPanel(id){
+    var body =
+      '<div class="cf-live-head"><span class="cf-badge teacher">教师端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
+      (cloud().isMockMode() ? ' <span class="cf-badge">Mock 沙箱</span>' : "") +
+      ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
+      '<p class="cf-sub" id="cfSyncStatus"></p>' +
+      '<h4 class="cf-h4">发布随堂题</h4>' +
+      '<label class="cf-field"><span>题干</span><textarea id="cfQStem" rows="2" maxlength="500" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label>' +
+      '<label class="cf-field"><span>选项（每行一个，A/B/C/D）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
+      '<label class="cf-field"><span>正确答案</span><select id="cfQAnswer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label>' +
+      '<button type="button" class="cf-btn" data-cf-modal="livePublish">发布题目</button>' +
+      '<h4 class="cf-h4">弹幕管理</h4><div id="cfLiveDmList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>' +
+      '<h4 class="cf-h4">已发布题目</h4><div id="cfLiveQuestionList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="save">归档课堂数据</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("课堂互动 · 教师端", body, foot);
+    updateSyncBanner();
+    refreshTeacherList();
+    var mb = state.modal.querySelector(".cf-modal-body");
+    mb.addEventListener("click", function(e){
+      var t = e.target;
+      if(t.matches && t.matches("[data-hide]")){
+        cloud().hideDanmaku(t.getAttribute("data-hide")).then(function(){ toast("已隐藏该弹幕"); refreshTeacherList(); }).catch(function(err){ toast(err.message, "warn"); });
+      }
+      if(t.matches && t.matches("[data-withdraw]")){
+        cloud().withdrawQuestion(t.getAttribute("data-withdraw")).then(function(){ toast("题目已撤回"); refreshTeacherList(); }).catch(function(err){ toast(err.message, "warn"); });
+      }
+      if(t.matches && t.matches("[data-stats]")) showStats(t.getAttribute("data-stats"));
+    });
+  }
+
+  /* ---------------- [A4] 答题统计增强 ---------------- */
+  function showStats(qid){
+    var meta = state.questionMeta[String(qid)] || null;
+    var correctIdx = meta ? meta.answer_index : null;
+    cloud().fetchAnswers(qid).then(function(rows){
+      var stats = computeAnswerStats(rows || [], correctIdx);
+      var body = "";
+      if(!stats.total){
+        body =
+          '<div class="cf-empty" style="padding:24px 12px;text-align:center;">' +
+            '<b>题目 #' + esc(qid) + ' 暂无学生作答</b>' +
+            '<p class="cf-sub">请确认学生已进入同一课堂号并提交答案，点击下方按钮可刷新。</p>' +
+          '</div>';
+      }else{
+        body =
+          '<p class="cf-sub">题目 #' + esc(qid) + ' · 有效作答 <b>' + stats.total + '</b> 人' +
+            (stats.duplicateCount ? ('（已过滤重复提交 ' + stats.duplicateCount + ' 次）') : "") +
+            (stats.accuracy !== null ? (' · 正确率 <b>' + stats.accuracy + '%</b>（标准答案 ' + "ABCD"[stats.correctIndex] + '）') : "") +
+          '</p>' +
+          '<div class="cf-stats">' +
+            ["A", "B", "C", "D"].map(function(k, i){
+              var isAns = stats.correctIndex === i;
+              return '<span class="cf-stat"' + (isAns ? ' style="border:1px solid #059669;background:#ecfdf5;"' : "") + '>' +
+                k + (isAns ? " ✓" : "") + " <b>" + stats.counts[i] + "</b> 人（" + stats.ratios[i] + "%）</span>";
+            }).join("") +
+          '</div>' +
+          '<div class="cf-ok" style="margin:10px 0;"><b>智能学情提示：</b>' + esc(stats.insight) + '</div>' +
+          '<div class="cf-live-list">' + stats.dedupRows.slice(-30).map(function(r){
+            var tag = stats.correctIndex === null ? "" : (r.choice === stats.correctIndex ? " ✓" : " ✕");
+            return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(r.display_name) + '</span><span class="cf-dm-text">' + "ABCD"[r.choice] + tag + "</span></div>";
+          }).join("") + "</div>";
+      }
+      var foot =
+        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
+        (stats.total ? '<button type="button" class="cf-btn" id="cfExportStatsCsv">导出统计 CSV</button>' : "");
+      openModal("答题统计 · #" + qid, body, foot);
+      var expBtn = byId("cfExportStatsCsv");
+      if(expBtn){
+        expBtn.addEventListener("click", function(){
+          downloadText("question-" + qid + "-stats.csv", buildStatsCsv(qid, stats), "text/csv;charset=utf-8");
+          toast("已导出答题统计 CSV");
+        });
+      }
+    }).catch(function(err){ toast(err.message, "warn"); });
+  }
+
+  function openStudentPanel(id){
+    var body =
+      '<div class="cf-live-head"><span class="cf-badge">学生端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
+      (cloud().isMockMode() ? ' <span class="cf-badge">Mock 沙箱</span>' : "") +
+      ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
+      '<p class="cf-sub" id="cfSyncStatus"></p>' +
+      '<label class="cf-field"><span>发送弹幕到教师端</span><input id="cfLiveDmText" type="text" maxlength="200" placeholder="输入弹幕，回车发送"></label>' +
+      '<button type="button" class="cf-btn" data-cf-modal="liveSend">发送弹幕</button>' +
+      '<h4 class="cf-h4">当前题目</h4><div id="cfLiveQuestion" class="cf-q-card"><div class="cf-empty">等待教师发布题目…</div></div>' +
+      '<p class="cf-sub">弹幕与题目每 2 秒自动同步并去重；每题仅计首次有效提交。</p>';
+    openModal("课堂互动 · 学生端", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+    updateSyncBanner();
+    var f = byId("cfLiveDmText");
+    f.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); sendLive(); } });
+  }
+  function sendLive(){
+    var f = byId("cfLiveDmText");
+    if(!f || !f.value.trim()){ toast("请输入弹幕内容", "warn"); return; }
+    var text = f.value.trim();
+    cloud().sendDanmaku(text).then(function(){ f.value = ""; shoot(text); f.focus(); }).catch(function(err){ toast(err.message, "warn"); });
+  }
+  function showIncomingQuestion(q){
+    var box = byId("cfLiveQuestion");
+    if(!box) return;
+    if(state.live.currentQ === q.id) return;
+    state.live.currentQ = q.id;
+    var opts = parseOptions(q.options);
+    var already = state.answeredQids[String(q.id)];
+    box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + esc(q.stem) + "</div>" +
+      opts.map(function(o, i){
+        var disabled = already !== undefined ? " disabled" : "";
+        var pickedCls = already === i ? " picked" : "";
+        return '<button type="button" class="cf-q-opt' + pickedCls + '" data-answer="' + q.id + ":" + i + '"' + disabled + '>' + "ABCD"[i] + ". " + esc(o) + "</button>";
+      }).join("") +
+      (already !== undefined ? '<p class="cf-sub">✓ 你已完成本题作答（已防重复提交）</p>' : "");
+    var mb = state.modal && state.modal.querySelector(".cf-modal-body");
+    if(!mb) return;
+    mb.onclick = function(e){
+      var b = e.target.closest ? e.target.closest("[data-answer]") : null;
+      if(!b || b.disabled) return;
+      var parts = b.getAttribute("data-answer").split(":");
+      var qidStr = parts[0], ansIdx = parseInt(parts[1], 10);
+      if(state.answeredQids[qidStr] !== undefined){
+        toast("本题已提交，禁止重复作答", "warn"); return;
+      }
+      cloud().submitAnswer(qidStr, ansIdx).then(function(){
+        state.answeredQids[qidStr] = ansIdx;
+        toast("已提交答案 " + "ABCD"[ansIdx]);
+        Array.prototype.forEach.call(box.querySelectorAll(".cf-q-opt"), function(x){
+          x.classList.remove("picked");
+          x.disabled = true;
+        });
+        b.classList.add("picked");
+      }).catch(function(err){ toast(err.message, "warn"); });
+    };
+  }
+
+  /* ---------------- 弹幕（保留 v1.0 能力） ---------------- */
+  function shoot(text){
+    if(typeof document === "undefined") return;
+    var layer = byId("cfDanmaku");
+    if(!layer || layer.hidden || !text) return;
+    var item = document.createElement("span");
+    item.className = "cf-danmaku-item";
+    item.textContent = text;
+    item.style.top = (6 + Math.random() * 76) + "%";
+    item.style.animationDuration = (10 + Math.random() * 5) + "s";
+    layer.appendChild(item);
+    item.addEventListener("animationend", function(){ item.remove(); });
+  }
+  function toggleDanmaku(btn){
+    state.danmakuOn = !state.danmakuOn;
+    var layer = byId("cfDanmaku");
+    if(!layer){
+      layer = document.createElement("div");
+      layer.id = "cfDanmaku";
+      layer.className = "cf-danmaku";
+      layer.hidden = true;
+      layer.setAttribute("aria-hidden", "true");
+      document.body.appendChild(layer);
+    }
+    layer.hidden = !state.danmakuOn;
+    if(btn){
+      btn.classList.toggle("on", state.danmakuOn);
+      btn.setAttribute("aria-pressed", String(state.danmakuOn));
+    }
+    if(state.danmakuOn){
+      shoot("ClassFlow 弹幕已开启");
+      state.danmakuTimer = setInterval(function(){
+        shoot(SEEDS[Math.floor(Math.random() * SEEDS.length)]);
+      }, 2800);
+      openDanmakuInput();
+    }else{
+      clearInterval(state.danmakuTimer);
+      state.danmakuTimer = null;
+      layer.innerHTML = "";
+      toast("弹幕已关闭");
+    }
+  }
+  function openDanmakuInput(){
+    var body =
+      '<p class="cf-sub">弹幕仅在本机显示，不上传、不共享。输入内容后点击发送。</p>' +
+      '<label class="cf-field"><span>弹幕内容</span><input id="cfDanmakuText" type="text" maxlength="60" placeholder="例如：这道题我选 B，对吗？"></label>';
+    var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="send">发送弹幕</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="stop">关闭弹幕</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭面板</button>';
+    openModal("课堂弹幕", body, foot);
+    var f = byId("cfDanmakuText");
+    f.addEventListener("keydown", function(e){
+      if(e.key === "Enter"){
+        e.preventDefault();
+        if(f.value.trim()){ shoot(f.value.trim()); f.value = ""; f.focus(); }
+        else toast("请输入弹幕内容", "warn");
+      }
+    });
+  }
+
+  /* ---------------- 练习入口（保留 v1.0 能力） ---------------- */
+  function openPractice(){
+    var titles = [
+      "信息系统与智能体概述", "规划与可行性", "需求分析", "总体设计与架构",
+      "知识库与提示词", "记忆与多模态", "工作流与多智能体", "低代码与 AI 编程", "实施测试与项目管理"
+    ];
+    var cards = titles.map(function(t, i){
+      var n = i + 1 < 10 ? "0" + (i + 1) : String(i + 1);
+      return '<a class="cf-practice-card" href="' + baseHref() + 'ch' + n + '.html"><b>第 ' + n + " 章</b>" + esc(t) + "</a>";
+    }).join("");
+    var body =
+      '<p class="cf-sub">九章练习与实验入口均来自教材现有页面，点击即可打开。</p>' +
+      '<div class="cf-practice-grid">' + cards +
+        '<a class="cf-practice-card" href="' + baseHref() + 'lab-redesign.html"><b>实验体系</b>抗 AI 代做四机制</a>' +
+        '<a class="cf-practice-card" href="' + baseHref() + 'project-packs.html"><b>场景项目包</b>三套贯穿式项目</a>' +
+        '<a class="cf-practice-card" href="' + baseHref() + '课程实验环境.html"><b>实验环境</b>平台与工具说明</a>' +
+      "</div>";
+    openModal("练习入口", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+  }
+
+  /* ---------------- 启动 ---------------- */
+  if(typeof document !== "undefined"){
+    document.addEventListener("DOMContentLoaded", function(){
+      loadExtraState();
+      var local = loadLocal();
+      if(local) state.roster = local;
+      else loadFromRepo(true).catch(function(){});
+      initDock();
+      if(cloud() && cloud().getIdentity()){
+        cloud().ready().then(startLiveSync).catch(function(){});
+      }
+    });
+  }
+
+  /* 供自动化检查与单元测试使用 */
+  window.ClassFlow = {
+    version: "2.0.0",
+    parseText: parseRosterText,
+    guessMapping: guessMapping,
+    validateRosterRows: validateRosterRows,
+    isValidStudentId: isValidStudentId,
+    maskStudentId: maskStudentId,
+    computeAnswerStats: computeAnswerStats,
+    buildStatsCsv: buildStatsCsv,
+    seededRollCall: seededRollCall,
+    buildArchiveBundle: buildArchiveBundle,
+    rosterJson: rosterJson,
+    getRoster: function(){ return state.roster; }
+  };
+})();
