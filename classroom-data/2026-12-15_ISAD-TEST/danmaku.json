@@ -1,0 +1,18 @@
+[
+  {
+    "id": 1,
+    "room": "ISAD-TEST",
+    "content": "本节聚焦 ClassFlow v2.0 过程化数据入仓演示",
+    "nickname": "演示教师",
+    "visible": true,
+    "created_at": "2026-12-15T08:56:06.379Z"
+  },
+  {
+    "id": 2,
+    "room": "ISAD-TEST",
+    "content": "收到，已打开课堂互动面板",
+    "nickname": "演示教师",
+    "visible": true,
+    "created_at": "2026-12-15T08:56:06.381Z"
+  }
+]

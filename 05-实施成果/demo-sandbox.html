@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ClassFlow v2.0 离线演示沙箱（Mock 模式）</title>
+  <style>
+    :root { --accent:#2563eb; --bg:#f8fafc; --card:#ffffff; --border:#e2e8f0; --text:#0f172a; --muted:#475569; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+    main { max-width:900px; margin:32px auto; padding:0 20px 100px; }
+    .hero { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:24px; margin-bottom:20px; }
+    .hero h1 { margin:0 0 8px; font-size:24px; }
+    .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#dbeafe; color:#1d4ed8; font-weight:600; margin-right:6px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    .card h3 { margin:0 0 8px; font-size:16px; }
+    .card p { margin:0; font-size:14px; color:var(--muted); }
+    code { background:#f1f5f9; padding:2px 5px; border-radius:4px; font-size:13px; }
+    /* ClassFlow 悬浮条与弹窗基础样式 */
+    .cf-dock { position:fixed; right:18px; bottom:18px; z-index:9990; display:flex; align-items:center; gap:8px; }
+    .cf-tools { display:flex; gap:6px; background:#fff; padding:6px; border-radius:999px; border:1px solid var(--border); box-shadow:0 8px 24px rgba(15,23,42,.12); }
+    .cf-tools[hidden] { display:none; }
+    .cf-tool, .cf-toggle { border:1px solid var(--border); background:#fff; color:var(--text); border-radius:999px; padding:8px 12px; cursor:pointer; font-size:13px; display:inline-flex; align-items:center; gap:6px; min-height:40px; }
+    .cf-toggle { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+    .cf-ico { width:20px; height:20px; border-radius:50%; background:#eff6ff; color:var(--accent); display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
+    .cf-modal { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:9995; display:flex; align-items:center; justify-content:center; padding:16px; }
+    .cf-modal[hidden] { display:none; }
+    .cf-modal-card { width:min(760px,100%); max-height:88vh; background:#fff; border-radius:14px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,.25); }
+    .cf-modal-head { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid var(--border); }
+    .cf-modal-title { margin:0; font-size:17px; }
+    .cf-modal-close { border:none; background:none; font-size:22px; cursor:pointer; color:var(--muted); min-width:40px; min-height:40px; }
+    .cf-modal-body { padding:16px 18px; overflow-y:auto; flex:1; }
+    .cf-modal-foot { padding:12px 18px; border-top:1px solid var(--border); display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+    .cf-btn { border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:8px; padding:8px 14px; cursor:pointer; font-size:13px; min-height:40px; }
+    .cf-btn.ghost { background:#fff; color:var(--text); border-color:var(--border); }
+    .cf-btn.danger { background:#dc2626; border-color:#dc2626; }
+    .cf-field { display:block; margin:10px 0; font-size:13px; }
+    .cf-field span { display:block; font-weight:600; margin-bottom:4px; }
+    .cf-field input, .cf-field textarea, .cf-field select { width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; }
+    .cf-check { display:inline-flex; align-items:center; gap:6px; font-size:13px; margin:6px 10px 6px 0; }
+    .cf-sub { font-size:13px; color:var(--muted); margin:6px 0; }
+    .cf-ok { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; padding:10px 12px; border-radius:8px; font-size:13px; }
+    .cf-table-scroll { overflow-x:auto; border:1px solid var(--border); border-radius:8px; margin:8px 0; }
+    .cf-table { width:100%; border-collapse:collapse; font-size:13px; }
+    .cf-table th, .cf-table td { padding:7px 8px; border-bottom:1px solid var(--border); text-align:left; }
+    .cf-table th { background:#f8fafc; }
+    .cf-stats { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+    .cf-stat { background:#f1f5f9; padding:5px 10px; border-radius:8px; font-size:13px; }
+    .cf-live-list { display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto; margin:6px 0; }
+    .cf-dm-row, .cf-q-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px; border:1px solid var(--border); border-radius:8px; font-size:13px; }
+    .cf-dm-nick { font-weight:700; color:#1d4ed8; }
+    .cf-badge { display:inline-block; padding:2px 8px; border-radius:999px; background:#e0e7ff; color:#3730a3; font-size:12px; font-weight:600; }
+    .cf-badge.teacher { background:#fef3c7; color:#92400e; }
+    .cf-q-opt { display:block; width:100%; text-align:left; padding:10px 12px; margin:6px 0; border:1px solid var(--border); border-radius:8px; background:#fff; cursor:pointer; }
+    .cf-q-opt.picked { border-color:var(--accent); background:#eff6ff; font-weight:600; }
+    .cf-toast { position:fixed; top:18px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:9px 16px; border-radius:999px; font-size:13px; opacity:0; pointer-events:none; transition:.2s; z-index:9999; }
+    .cf-toast.show { opacity:1; }
+    .cf-toast.warn { background:#b91c1c; }
+    .cf-danmaku { position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:9980; }
+    .cf-danmaku-item { position:absolute; left:100%; white-space:nowrap; font-size:18px; font-weight:700; color:#0f172a; background:rgba(255,255,255,.88); padding:4px 12px; border-radius:999px; box-shadow:0 2px 8px rgba(0,0,0,.1); animation:cfFly linear forwards; }
+    @keyframes cfFly { from { transform:translateX(0); } to { transform:translateX(calc(-100vw - 100%)); } }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <div>
+        <span class="tag">ClassFlow v2.0</span>
+        <span class="tag">本地 Mock 沙箱默认开启</span>
+        <span class="tag">绝不触碰生产数据</span>
+      </div>
+      <h1>《信息系统分析与设计》期末上机现场演示页</h1>
+      <p>点击右下角 <b>ClassFlow</b> 悬浮条即可体验全部优化功能：名单健壮性校验（A1）、高可靠云端同步（A2）、加盐哈希与一次性课堂码鉴权（A3）、增强答题统计与 CSV 导出（A4）、可复现公平随机点名与过程化数据入仓（A5）。</p>
+    </section>
+    <section class="grid">
+      <div class="card">
+        <h3>1. 演示名单健壮性（A1）</h3>
+        <p>点「名单」，粘贴包含重复学号、非 8–12 位非法学号、缺失专业的 CSV，观察红/黄高亮、行号提示与「成功 N 行 / 跳过 M 行」汇总。</p>
+      </div>
+      <div class="card">
+        <h3>2. 演示鉴权与互动（A2 / A3 / A4）</h3>
+        <p>点「互动」，保持勾选 Mock 沙箱模式，以教师身份生成一次性课堂码进入，发布题目、查看答题统计、学情提示并导出 CSV。</p>
+      </div>
+      <div class="card">
+        <h3>3. 演示公平点名与入仓（A5）</h3>
+        <p>在名单面板点击「公平随机点名」验证同种子复现；点击「入仓」体验学号脱敏开关与离线打包下载 7 个规范过程文件。</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="classflow-cloud.js"></script>
+  <script src="classflow.js"></script>
+  <script>
+    if(window.ClassFlowCloud){
+      window.ClassFlowCloud.enableMockMode(true);
+    }
+  </script>
+</body>
+</html>
