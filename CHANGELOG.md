@@ -105,3 +105,8 @@ node --check classflow.js && node --check classflow-cloud.js && node test-classf
 
 ### 验证命令与结果（Verified）
 - `node --check` 全部 4 个核心 JS 文件退出码 `0`；`node 05-实施成果/test-classflow.js` → `通过 21 项，失败 0 项`；`node 05-实施成果/audit-security.js` → `0 错误`。
+
+## exam-lan
+- local.js、app.js、client.js、page.js、build.js：解决旧域名不可达时课堂无法开始的问题。增加网卡选择、学生短地址、逐题占比与 CSV、独立 Node 运行包。
+- lan-test.js、ui-test.js 及 CI：只访问模拟服务。npm run verify 验证 HTTP、DOM、语法与旧版回归。结果见 05-实施成果/verification.txt。
+- D1–D8 补充本次实现范围、证据和待现场验证项。样例仅来自本地虚构课堂。

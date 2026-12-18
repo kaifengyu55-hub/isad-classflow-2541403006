@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test test.js",
     "start": "node local.js",
-    "build": "node build.js"
+    "build": "node build.js",
+    "verify": "npm test && npm run build && node lan-test.js && node ui-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js"
   },
   "keywords": [],
   "author": "",
@@ -15,5 +16,9 @@
   "dependencies": {
     "esbuild": "^0.28.2",
     "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0",
+    "jsqr": "^1.4.0"
   }
 }

@@ -1,0 +1,66 @@
+
+> diandao@1.0.0 verify
+> npm test && npm run build && node lan-test.js && node ui-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js
+
+
+> diandao@1.0.0 test
+> node --test test.js
+
+✔ test.js (436.562981ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 459.928603
+
+> diandao@1.0.0 build
+> node build.js
+
+PASS 01-03 QR decode, student HTTP page, short URL redirect
+PASS 04-06 roster, duplicate rejection, teacher isolation
+PASS 07-12 expired link, answer privacy, duplicate answer, reveal, fair calls, 1/2 correct
+PASS teacher/student DOM, empty state, option rates, quiz CSV, score report
+=== ClassFlow v2.0 自动化测试开始 ===
+[PASS] TC-01 A1 名单解析与缺失专业自动补全「未填写」
+[PASS] TC-02 A1 重复学号检测与非法学号（非 8-12 位数字）行号提示
+[PASS] TC-03 A1 追加模式跨批次重复学号拦截
+[PASS] TC-04 A3 源码无明文口令且加盐 SHA-256 校验有效
+[PASS] TC-05 A3 一次性课堂码生成与校验通过
+[PASS] TC-06 A2 poll() 连续失败熔断降级与 triggerNow() 恢复
+[PASS] TC-07 A4 答题统计占比、正确率、去重、学情提示与 CSV 导出
+[PASS] TC-08 A4 无作答时安全返回空状态且不报错
+[PASS] TC-09 A5 可复现随机点名确定性与请假/缺勤排除
+[PASS] TC-10 A5 过程化课堂数据入仓规范与学号脱敏
+[PASS] TC-11 v1.0 回归：8 个云端方法签名与行为完整兼容
+[PASS] TC-12 任务B 成果质量：核心源码无遗留 console.log 调试输出
+[PASS] TC-13 限时答题倒计时状态计算与超时自动锁题拦截
+[PASS] TC-14 多题学情驾驶舱指标汇总与零依赖 SVG 图表生成
+[PASS] TC-15 课堂历史归档本地索引保存与关键词检索
+[PASS] TC-16 课堂脉搏：举手排队去重、解答与听课节奏预警
+[PASS] TC-17 学生个人学情成绩单统计与脱敏 CSV 导出
+[PASS] TC-18 DSDH-ar/ISAD 教材 100 道真题与在线章节直连加载
+[PASS] TC-19 课堂破冰小游戏：真心话大冒险抽卡、自定义加卡与名册联动
+[PASS] TC-20 课件模式：扫码入班链接生成、参数解析与零依赖 QR SVG
+[PASS] TC-21 GitHub 个人仓库默认配置与自动归档开关控制
+=== 测试完成：通过 21 项，失败 0 项 ===
+=== 1. 交付物完整性检查（D1-D8） ===
+[PASS] 存在：01-规划与可行性.md
+[PASS] 存在：02-需求分析.md
+[PASS] 存在：03-总体设计.md
+[PASS] 存在：04-详细设计.md
+[PASS] 存在：05-实施成果/classflow.js
+[PASS] 存在：05-实施成果/classflow-cloud.js
+[PASS] 存在：05-实施成果/test-classflow.js
+[PASS] 存在：05-实施成果/demo-sandbox.html
+[PASS] 存在：CHANGELOG.md
+[PASS] 存在：06-测试报告.md
+[PASS] 存在：07-部署交付.md
+[PASS] 存在：08-AI交互过程证明.md
+
+=== 2. 安全凭据与调试输出扫描 ===
+[PASS] 全部核心代码与演示页零明文口令、零 PAT、零 console.log 残留！
+
+=== 安全与合规扫描全部通过（0 错误） ===

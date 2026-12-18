@@ -6,5 +6,5 @@ export default `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name
 </style>
 <header><nav><strong><svg width="38" height="38" viewBox="0 0 40 40"><rect width="38" height="38" rx="12" fill="#315be8"/><path d="M8 15L19 9L31 15L19 21Z M11 21L19 26L28 21" stroke="white" stroke-width="2.6" fill="none" stroke-linejoin="round"/></svg> Class<em>Flow</em> 云课堂</strong><span id=role class=pill>教师工作台</span></nav></header>
 <div id=msg role=alert></div><main><div id=home></div><div id=room hidden><div class=row><button id=back>全部课堂</button><span id=status></span><button id=finish class=warn>结束课堂</button></div><h1 id=title style="margin-top:18px"></h1><div id=notice></div><div id=stats></div><div class=tabs id=tabs></div><div id=formArea></div><div id=panel></div></div></main>
-<dialog class=center><h2>手机扫码加入课堂</h2><canvas id=large></canvas><p>请使用手机相机或微信扫码</p><button id=dismiss>关闭投屏</button></dialog>
+<dialog class=center><h2>手机扫码加入课堂</h2><canvas id=large></canvas><p><span id=help></span><br><b id=short></b></p><button id=dismiss>关闭投屏</button></dialog>
 <script>(${client.toString()})()</script></html>`;

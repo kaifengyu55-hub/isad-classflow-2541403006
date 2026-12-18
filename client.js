@@ -73,7 +73,7 @@ export default function client() {
     $("home").hidden = false;
     $("home").innerHTML =
       hero("我的课堂", "发起签到，和学生一起进入互动课堂。") +
-      `<div class=grid><section class=card><div class=row><h2>课堂记录</h2><small id=total></small></div><div id=list>正在同步…</div></section><section class=card><h2>新建课堂</h2><form id=create><label>课程名称<input required maxlength=50 id=course placeholder="例如：信息系统分析与设计"></label><label>扫码签到时长<select id=duration>${[2, 5, 10, 15, 30, 60].map((x) => "<option " + (x === 10 ? "selected" : "") + " value=" + x + ">" + x + " 分钟</option>").join("")}</select></label><details><summary>导入学生名单（可选）</summary><small>仅限名单内学生签到。支持 UTF-8 CSV 或粘贴两列。</small><input type=file accept=".csv,.txt" id=file><textarea id=people rows=4 placeholder="学号,姓名&#10;001,张同学"></textarea><small id=preview></small></details><button class="blue wide">创建并发起签到</button></form><p style="margin-top:18px">收藏当前网址可在其他设备管理课堂。请勿分享教师网址或投屏地址栏。</p><button id=save>复制管理链接</button></section></div>`;
+      `<div class=grid><section class=card><div class=row><h2>课堂记录</h2><small id=total></small></div><div id=list>正在同步…</div></section><section class=card><h2>新建课堂</h2><form id=create><label>课程名称<input required maxlength=50 id=course placeholder="例如：信息系统分析与设计"></label><label>扫码签到时长<select id=duration>${[2, 5, 10, 15, 30, 60].map((x) => "<option " + (x === 10 ? "selected" : "") + " value=" + x + ">" + x + " 分钟</option>").join("")}</select></label><details><summary>导入学生名单（可选）</summary><small>仅限名单内学生签到。支持 UTF-8 CSV 或粘贴两列。</small><input type=file accept=".csv,.txt" id=file><textarea id=people rows=4 placeholder="学号,姓名&#10;001,张同学"></textarea><small id=preview></small></details><button class="blue wide">创建并发起签到</button></form><p style="margin-top:18px">持有管理链接即可查看名单。请保密并隐藏地址栏。局域网 HTTP 仅限可信网络与模拟数据。</p><button id=save>复制管理链接</button></section></div>`;
     $("save").onclick = () => copy(location.href);
     $("people").oninput = () => {
       try {
@@ -271,7 +271,7 @@ export default function client() {
         card(
           active ? "扫码加入" : "签到已关闭",
           active
-            ? `<div class=center><canvas id=qr></canvas><div id=timer></div></div><div class=row>${action("screen", "全屏投码", "blue")}${action("copy", "学生链接")}${action("close", "停止签到")}</div>`
+            ? `<div class=center><canvas id=qr></canvas><div id=timer></div><p>${d.link.startsWith("http:") ? "手机连接同一局域网，在系统浏览器打开" : "使用手机相机扫码加入"}</p><p style="overflow-wrap:anywhere"><b>${esc(d.shortLink)}</b></p></div><div class=row>${action("screen", "全屏投码", "blue")}${action("copy", "学生链接")}${action("close", "停止签到")}</div>`
             : "<p>已签到学生可继续参与，直到教师结束课堂。</p>",
         ) +
         (absent.length
@@ -324,7 +324,18 @@ export default function client() {
               esc(q.question),
               "<p>" +
                 (q.closed ? "已收题" : "作答中") +
-                (teacher ? " · " + total + " 人已答" : "") +
+                (teacher
+                  ? " · " +
+                    (total
+                      ? total +
+                        " 人已答 · 正确率 " +
+                        percent(
+                          q.answers.filter((a) => a.choice === q.correct)
+                            .length,
+                          total,
+                        )
+                      : "暂无作答")
+                  : "") +
                 "</p>" +
                 q.options
                   .map((x, i) => {
@@ -339,7 +350,9 @@ export default function client() {
                         (i === q.correct ? " ✓" : "") +
                         "</span><b>" +
                         count +
-                        ' 人</b></div><div class=bar><div style="width:' +
+                        " 人 · " +
+                        percent(count, total) +
+                        ' </b></div><div class=bar><div style="width:' +
                         (100 * count) / (total || 1) +
                         '%"></div></div>'
                       );
@@ -356,6 +369,8 @@ export default function client() {
           .join("") ||
         (!teacher ? card("随堂答题", empty("已签到，等待老师发布题目")) : "");
     }
+    if (tab === "答题" && teacher && quizzes.length)
+      panel = action("quizCSV", "导出逐题统计 CSV", "wide") + panel;
     if (tab === "讨论") {
       if (!finished)
         form =
@@ -434,6 +449,9 @@ export default function client() {
       sync = Date.now();
       remaining();
     } else document.querySelector("dialog").close?.();
+  }
+  function percent(n, d) {
+    return d ? ((100 * n) / d).toFixed(1) + "%" : "—";
   }
   function results() {
     return (data.roster.length ? data.roster : data.rows).map((r) => {
@@ -539,10 +557,34 @@ export default function client() {
     if (op === "copy") return copy(data.link);
     if (op === "screen") {
       draw($("large"));
+      $("help").textContent = data.link.startsWith("http:")
+        ? "连接同一 Wi-Fi，用系统相机扫码或在浏览器输入"
+        : "扫码或打开学生链接";
+      $("short").textContent = data.shortLink;
       const dlg = document.querySelector("dialog");
       dlg.showModal();
       dlg.requestFullscreen?.().catch(() => say("请隐藏地址栏后投屏"));
       return;
+    }
+    if (op === "quizCSV") {
+      const lines = [["题号", "选项", "人数", "占比", "作答人数", "正确率"]];
+      data.quizzes.forEach((q, index) => {
+        const n = q.answers.length;
+        q.options.forEach((_, i) =>
+          lines.push([
+            index + 1,
+            abc[i],
+            q.answers.filter((a) => a.choice === i).length,
+            percent(q.answers.filter((a) => a.choice === i).length, n),
+            n,
+            percent(q.answers.filter((a) => a.choice === q.correct).length, n),
+          ]),
+        );
+      });
+      return download(
+        "逐题统计.csv",
+        "\uFEFF" + lines.map((x) => x.join(",")).join("\r\n"),
+      );
     }
     if (op === "csv")
       return download(

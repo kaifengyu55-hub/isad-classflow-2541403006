@@ -337,6 +337,10 @@ export default {
       rows,
       roster: people,
       link,
+      shortLink:
+        u.protocol === "http:" && id.startsWith("cf-")
+          ? u.origin + "/s/" + id.replaceAll("-", "").slice(2, 12)
+          : link,
       qr: Array.from(m.data),
       size: m.size,
       started: l.started,
