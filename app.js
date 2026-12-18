@@ -1,3 +1,11 @@
+import "./05-实施成果/isad-textbook-bank.js";
+const bank = globalThis.ISAD_TEXTBOOK_BANK;
+export function mulberry(seed) {
+  let a = (seed + 0x6d2b79f5) | 0;
+  let z = Math.imul(a ^ (a >>> 15), a | 1);
+  z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+  return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+}
 import QR from "qrcode/lib/core/qrcode.js";
 import page from "./page.js";
 const headers = {
@@ -22,7 +30,7 @@ let initialized;
 const valid = (x, n) => typeof x === "string" && x.trim() && x.length <= n;
 const number = (x) => typeof x === "string" && /^\w[\w-]{0,31}$/.test(x);
 export default {
-  async fetch(req, { DB }) {
+  async fetch(req, { DB, files }) {
     const u = new URL(req.url),
       op = u.pathname.slice(1).replace(/^v3[/]/, "");
     if (req.method === "GET")
@@ -98,7 +106,13 @@ export default {
         sql(
           "INSERT INTO rooms(id,roster) VALUES(?,?)",
           rid,
-          JSON.stringify(roster.map(({ num, name }) => ({ num, name }))),
+          JSON.stringify(
+            roster.map(({ num, name, major }) => ({
+              num,
+              name,
+              major: valid(major, 64) ? major.trim() : "未填写",
+            })),
+          ),
         ),
         sql(
           "INSERT INTO lessons VALUES(?,?,?,?,?)",
@@ -179,7 +193,12 @@ export default {
         await hash(token),
       ).first());
     if (!teacher && !student) return bad("请用原设备或管理链接进入", 403);
-    if (op === "state" && student && l.finished) return out(info);
+    if (teacher && op === "bank") return out(bank);
+    if (teacher && op === "store" && files) return files(b);
+    if (op === "slides" && teacher && now > l.ends && !l.finished) {
+      await run("UPDATE lessons SET ends=? WHERE id=?", now + 300000, id);
+      return out(true);
+    }
     if (op !== "state" && l.finished) return bad("课堂已结束", 410);
     const events = async () =>
       (
@@ -226,8 +245,39 @@ export default {
     const es = await events(),
       questions = es.filter((e) => e.kind === "quiz"),
       last = questions.at(-1);
+    const latest = (kind) =>
+      new Map(es.filter((e) => e.kind === kind).map((e) => [e.num, e.val]));
+    const status = latest("status"),
+      votes = latest("pulse");
+    const hands = es.filter(
+      (e) =>
+        e.kind === "hand" &&
+        !es.some((a) => a.kind === "done" && a.uid === e.uid),
+    );
+    if (student && op === "pulse" && [0, 1, 2].includes(choice)) {
+      await add("pulse", choice, num);
+      return out(true);
+    }
+    if (student && op === "hand") {
+      if (!hands.some((e) => e.num === num)) await add("hand", true, num);
+      return out(true);
+    }
+    if (teacher && op === "done" && hands.some((h) => h.uid === uid)) {
+      await add("done", true, "", uid);
+      return out(true);
+    }
+    if (
+      teacher &&
+      op === "status" &&
+      ["正常", "请假", "缺勤"].includes(b.status) &&
+      number(num)
+    ) {
+      await add("status", b.status, num);
+      return out(true);
+    }
     const open =
       last &&
+      (!last.val.deadline || last.val.deadline > now) &&
       !l.finished &&
       !es.some((e) => e.kind === "stop" && e.uid === last.uid);
     if (op === "answer" && student) {
@@ -255,7 +305,21 @@ export default {
         new Set(options).size !== options.length
       )
         return bad("请先收题，并填写 2 至 6 个不同选项和正确答案");
-      await add("quiz", { question, options, correct });
+      const ref = bank.questions.find(
+        (x) =>
+          x.id === b.ref &&
+          x.stem === question &&
+          x.answer === correct &&
+          JSON.stringify(x.options) === JSON.stringify(options),
+      );
+      await add("quiz", {
+        question,
+        options,
+        correct,
+        ref: ref?.id,
+        explain: ref?.explain,
+        deadline: [30, 60].includes(b.seconds) ? now + b.seconds * 1000 : 0,
+      });
       return out(true);
     }
     if (teacher && op === "stop" && open && last.uid === uid) {
@@ -268,19 +332,37 @@ export default {
           id,
         )
       : [];
+    for (const r of rows) r.status = status.get(r.num) || "正常";
+    for (const r of people) r.status = status.get(r.num) || "";
     const calls = es.filter((e) => e.kind === "call");
     if (teacher && op === "call") {
-      if (!rows.length) return bad("暂无已签到学生");
-      const counts = rows.map(
+      const eligible = rows.filter((r) => r.status === "正常");
+      if (!eligible.length) return bad("暂无可点名学生");
+      const counts = eligible.map(
         (r) => calls.filter((c) => c.num === r.num).length,
       );
-      const pool = rows
+      const pool = eligible
         .filter((r, i) => counts[i] === Math.min(...counts))
         .map((r) => r.num)
         .sort();
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0],
-        chosen = pool[Math.floor((seed / 4294967296) * pool.length)];
-      await add("call", { seed, pool }, chosen);
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      const chosen = pool[Math.floor(mulberry(seed) * pool.length)];
+      const tasks = [
+        "真心话 · 最想改进的课堂环节是什么？",
+        "大冒险 · 用三个关键词概括今天的内容",
+        "真心话 · 最容易混淆的概念是什么？",
+        "大冒险 · 用一个生活场景解释系统边界",
+      ];
+      await add(
+        "call",
+        {
+          seed,
+          pool,
+          algorithm: "Mulberry32",
+          task: b.game ? tasks[seed % tasks.length] : "",
+        },
+        chosen,
+      );
       return out(true);
     }
     if (op !== "state") return bad();
@@ -292,6 +374,9 @@ export default {
       return {
         uid: q.uid,
         question: q.val.question,
+        deadline: q.val.deadline || 0,
+        ref: q.val.ref,
+        explain: teacher || closed ? q.val.explain : undefined,
         options: q.val.options,
         closed,
         correct: teacher || closed ? q.val.correct : null,
@@ -311,6 +396,7 @@ export default {
       .slice(-80)
       .map((e) => ({
         text: e.val,
+        uid: e.uid,
         ts: e.ts,
         by: !e.num
           ? "教师"
@@ -325,6 +411,9 @@ export default {
         ...info,
         chat,
         quizzes,
+        vote: votes.get(num),
+        raised: hands.some((h) => h.num === num),
+        task: calls.at(-1)?.num === num ? calls.at(-1).val.task : "",
         called: calls.at(-1)?.num === num ? calls.at(-1).ts : 0,
       });
     const link = u.origin + "/?join=" + id,
@@ -336,6 +425,12 @@ export default {
       calls,
       rows,
       roster: people,
+      local: !!files,
+      roomCode: id.replace("cf-", "").slice(0, 8),
+      hands: hands.map((h) => ({ uid: h.uid, num: h.num, ts: h.ts })),
+      pulse: [0, 1, 2].map(
+        (i) => [...votes.values()].filter((v) => v === i).length,
+      ),
       link,
       shortLink:
         u.protocol === "http:" && id.startsWith("cf-")

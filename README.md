@@ -1,4 +1,5 @@
 # ClassFlow 期末上机 · 同网扫码课堂
+[课堂增强版说明与更新](UPGRADE.md) · 旧免安装包需要更新 classroom.cjs。
 
 [下载免安装离线版](https://github.com/kaifengyu55-hub/isad-classflow-2541403006/releases/tag/lan-v1.1.0) · 离线包自带 Node.js 24，解压后直接启动。以下安装要求仅针对源码包。
 [运行卡](05-实施成果/README.md) · [考试设计 v1.3](https://github.com/DSDH-ar/ISAD/blob/main/期末上机考试设计.md) · [测试记录](06-测试报告.md) · [AI 使用说明](08-AI交互过程证明.md)

@@ -40,3 +40,14 @@ jobs:
           ClassFlow-linux-x64/runtime/node -v
           ClassFlow-linux-x64/runtime/node --check ClassFlow-linux-x64/classroom.cjs
           gh release upload lan-v1.1.0 ClassFlow-*.zip SHA256SUMS.txt
+  windows-upgrade:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - shell: pwsh
+        run: ./upgrade-test.ps1

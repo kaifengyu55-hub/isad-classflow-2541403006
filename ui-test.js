@@ -64,5 +64,61 @@ assert.match(t("#panel").textContent, /答对 1\/1/);
 console.log(
   "PASS teacher/student DOM, empty state, option rates, quiz CSV, score report",
 );
+t("[data-tab=脉搏]").click();
+s("[data-tab=脉搏]").click();
+s('[data-pro="vote:1"]').click();
+await delay();
+s("[data-pro=hand]").click();
+await delay();
+await new Promise((r) => setTimeout(r, 2200));
+assert.match(t("#panel").textContent, /请减速/);
+t('[data-pro^="done:"]').click();
+await delay();
+assert.match(t("#panel").textContent, /暂无举手/);
+t("[data-tab=课件]").click();
+const { zipSync, strToU8 } = await import("fflate");
+const z = zipSync(
+  Object.fromEntries(
+    Object.entries({
+      "ppt/presentation.xml": '<p:sldId xmlns:p="x" xmlns:r="y" r:id="foo"/>',
+      "ppt/_rels/presentation.xml.rels":
+        '<Relationship Id="foo" Target="slides/slide1.xml"/>',
+      "ppt/slides/slide1.xml": '<a:blip xmlns:a="x" xmlns:r="y" r:embed="x"/>',
+      "ppt/slides/_rels/slide1.xml.rels":
+        '<Relationship Id="x" Target="../media/image1.png"/>',
+      "ppt/media/image1.png": "PNG",
+    }).map(([n, v]) => [n, strToU8(v)]),
+  ),
+);
+Object.defineProperty(t("#deck"), "files", {
+  value: [
+    { name: "test.pptx", arrayBuffer: async () => new w.Uint8Array(z).buffer },
+  ],
+});
+t("#deck").dispatchEvent(new w.Event("change", { bubbles: true }));
+await delay();
+assert.match(t("#deckInfo").textContent, /已导入 1 页/);
+t("[data-pro=show]").click();
+t("[data-pro=qr]").click();
+assert.equal(t("#projection").hidden, false);
+t("[data-pro=exit]").click();
+t("[data-tab=题库]").click();
+await delay();
+assert.equal(w.document.querySelectorAll("#cards .record").length, 100);
+t("[data-tab=答题]").click();
+t("[data-op=stop]").click();
+await delay();
+t("[data-tab=题库]").click();
+await delay();
+t('[data-pro="issue:1"]').click();
+await delay();
+assert.match(t("#panel").textContent, /系统最本质/);
+assert(t(".remaining").textContent.includes("秒"));
+t("[data-tab=报告]").click();
+assert.equal(w.document.querySelectorAll("#panel svg").length, 2);
+console.log(
+  "PASS pace warning, hand queue, image PPTX, projection, bank push, countdown, SVG",
+);
+
 w.close();
 v.close();

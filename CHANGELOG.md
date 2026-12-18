@@ -110,3 +110,6 @@ node --check classflow.js && node --check classflow-cloud.js && node test-classf
 - local.js、app.js、client.js、page.js、build.js：解决旧域名不可达时课堂无法开始的问题。增加网卡选择、学生短地址、逐题占比与 CSV、独立 Node 运行包。
 - lan-test.js、ui-test.js 及 CI：只访问模拟服务。npm run verify 验证 HTTP、DOM、语法与旧版回归。结果见 05-实施成果/verification.txt。
 - D1–D8 补充本次实现范围、证据和待现场验证项。样例仅来自本地虚构课堂。
+
+## 课堂增强版
+本地程序支持放映与图片课件、实时节奏和举手、题库与倒计时、状态过滤和可复现点名、成绩分析及分级归档。兼容历史 SQLite。npm run verify 包含模拟 GitHub 提交，不访问生产课堂。Windows 升级验证见 upgrade-test.ps1。

@@ -1,4 +1,4 @@
-export default function client() {
+export default function client(extras) {
   const $ = (id) => document.getElementById(id),
     esc = (v) =>
       String(v ?? "")
@@ -22,7 +22,7 @@ export default function client() {
     previous = "",
     pending = false,
     toast,
-    delay = 3000;
+    delay = 2000;
   function say(x) {
     $("msg").textContent = x;
     clearTimeout(toast);
@@ -34,7 +34,7 @@ export default function client() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, ...auth, ...args }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout?.(op === "store" ? 90000 : 12000),
     });
     const v = await r.json();
     if (!r.ok) throw Error(v);
@@ -50,7 +50,7 @@ export default function client() {
       result = [];
     lines.forEach((s, i) => {
       if (!s.trim()) return;
-      const [num, name, ...rest] = s.trim().split(/\s*[,，\t]\s*|\s+/);
+      const [num, name, major, ...rest] = s.trim().split(/\s*[,，\t]\s*|\s+/);
       if (!result.length && num === "学号" && name === "姓名") return;
       if (
         rest.length ||
@@ -61,23 +61,68 @@ export default function client() {
       )
         throw Error("名单第 " + (i + 1) + " 行格式错误或学号重复");
       seen.add(num.toUpperCase());
-      result.push({ num, name });
+      result.push({ num, name, major: major || "未填写" });
     });
     if (result.length > 500) throw Error("最多 500 人");
     return result;
   }
   async function home() {
+    pro.reset();
     id = null;
     clearTimeout(timer);
     $("room").hidden = true;
     $("home").hidden = false;
     $("home").innerHTML =
       hero("我的课堂", "发起签到，和学生一起进入互动课堂。") +
-      `<div class=grid><section class=card><div class=row><h2>课堂记录</h2><small id=total></small></div><div id=list>正在同步…</div></section><section class=card><h2>新建课堂</h2><form id=create><label>课程名称<input required maxlength=50 id=course placeholder="例如：信息系统分析与设计"></label><label>扫码签到时长<select id=duration>${[2, 5, 10, 15, 30, 60].map((x) => "<option " + (x === 10 ? "selected" : "") + " value=" + x + ">" + x + " 分钟</option>").join("")}</select></label><details><summary>导入学生名单（可选）</summary><small>仅限名单内学生签到。支持 UTF-8 CSV 或粘贴两列。</small><input type=file accept=".csv,.txt" id=file><textarea id=people rows=4 placeholder="学号,姓名&#10;001,张同学"></textarea><small id=preview></small></details><button class="blue wide">创建并发起签到</button></form><p style="margin-top:18px">持有管理链接即可查看名单。请保密并隐藏地址栏。局域网 HTTP 仅限可信网络与模拟数据。</p><button id=save>复制管理链接</button></section></div>`;
+      `<div class=grid><section class=card><div class=row><h2>课堂记录</h2><small id=total></small></div><div id=list>正在同步…</div></section><section class=card><h2>新建课堂</h2><form id=create><label>课程名称<input required maxlength=50 id=course placeholder="例如：信息系统分析与设计"></label><label>扫码签到时长<select id=duration>${[2, 5, 10, 15, 30, 60].map((x) => "<option " + (x === 10 ? "selected" : "") + " value=" + x + ">" + x + " 分钟</option>").join("")}</select></label><details><summary>导入学生名单（可选）</summary><small>仅限名单内学生签到。支持学号、姓名、专业三列，第三列可空。</small><input type=file accept=".csv,.txt" id=file><textarea id=people rows=4 placeholder="学号,姓名,专业&#10;001,张同学"></textarea><small id=preview></small></details><button class="blue wide">创建并发起签到</button></form><p style="margin-top:18px">持有管理链接即可查看名单。请保密并隐藏地址栏。局域网 HTTP 仅限可信网络与模拟数据。</p><button id=save>复制管理链接</button></section></div>`;
+    $("list").insertAdjacentHTML(
+      "beforebegin",
+      '<input id="findCourse" placeholder="按课名、日期或课堂号查找">',
+    );
+    $("findCourse").oninput = () => {
+      for (const btn of $("list").querySelectorAll("button"))
+        btn.hidden = !btn.textContent
+          .toLowerCase()
+          .includes($("findCourse").value.trim().toLowerCase());
+    };
+    $("save").insertAdjacentHTML(
+      "beforebegin",
+      '<button id="quick" class="blue wide" type="button">一键开课并放映</button>',
+    );
+    $("quick").onclick = () => {
+      if (!$("course").value.trim())
+        $("course").value = "ISAD · " + date(Date.now());
+      quick = true;
+      $("create").requestSubmit();
+    };
     $("save").onclick = () => copy(location.href);
     $("people").oninput = () => {
+      const lines = $("people")
+        .value.split(/\r?\n/)
+        .map((t) => t.trim().split(/[,，\t\s]+/));
+      const nums = lines.map((a) => a[0].toUpperCase());
+      const duplicates = lines
+        .map((r, i) =>
+          nums[i] && nums.indexOf(nums[i]) !== nums.lastIndexOf(nums[i])
+            ? '<div style="color:#ae1026;background:#ffeded">第 ' +
+              (i + 1) +
+              " 行 · 重复学号 " +
+              esc(r[0]) +
+              "</div>"
+            : "",
+        )
+        .join("");
+      if (duplicates) {
+        $("preview").innerHTML = duplicates;
+        return;
+      }
       try {
-        $("preview").textContent = "有效名单 " + parse().length + " 人";
+        $("preview").textContent =
+          "有效名单 " +
+          parse().length +
+          " 人 · 专业未填写 " +
+          parse().filter((r) => r.major === "未填写").length +
+          " 人";
       } catch (e) {
         $("preview").textContent = e.message;
       }
@@ -99,9 +144,14 @@ export default function client() {
           roster: parse(),
         });
         enter(r.id);
+        if (quick) {
+          quick = false;
+          autoShow = true;
+        }
       } catch (e) {
         say(e.message);
       } finally {
+        quick = false;
         btn.disabled = false;
       }
     };
@@ -112,7 +162,7 @@ export default function client() {
       courses
         .map(
           (c) =>
-            `<button class=course data-room="${c.id}"><div>${esc(c.title)}<br><small>${date(c.started)}</small></div><span class=pill>${c.finished ? "已结束" : c.ends > Date.now() ? "签到中" : "查看课堂"}</span></button>`,
+            `<button class=course data-room="${c.id}"><div>${esc(c.title)}<br><small>${date(c.started)} · ${esc(c.id.replace("cf-", "").slice(0, 8))}</small></div><span class=pill>${c.finished ? "已结束" : c.ends > Date.now() ? "签到中" : "查看课堂"}</span></button>`,
         )
         .join("") ||
       "<div class=empty>还没有课堂记录<br><small>创建第一堂课后，学生即可扫码加入</small></div>";
@@ -132,13 +182,19 @@ export default function client() {
       const info = await api("info");
       $("home").innerHTML =
         hero(info.title, "学生签到") +
-        `<form class=card id=enroll><label>姓名<input required maxlength=32 id=nameBox></label><label>学号<input required id=num maxlength=32></label><p>教师可查看姓名、学号、作答与发言。签到后请留在当前浏览器参与课堂。</p><button class="blue wide">签到并进入课堂</button></form>`;
+        `<form class=card id=enroll><label>姓名<input required maxlength=32 id=nameBox></label><label>学号<input required id=num maxlength=32></label><p>教师可查看姓名、学号、作答与发言。签到后请留在当前浏览器参与课堂。</p><label><input style="width:auto" type=checkbox id=remember> 私人设备记住我，下次扫码自动签到</label><button class="blue wide">签到并进入课堂</button></form>`;
       $("enroll").onsubmit = async (e) => {
         e.preventDefault();
         e.submitter.disabled = true;
         try {
           auth = { num: $("num").value.trim(), token: random() };
           await api("join", { name: $("nameBox").value.trim() });
+          if ($("remember").checked)
+            localStorage.cfProfile = JSON.stringify({
+              num: auth.num,
+              name: $("nameBox").value.trim(),
+            });
+          else localStorage.removeItem("cfProfile");
           localStorage["class-" + id] = JSON.stringify(auth);
           say("签到成功");
           enter(id);
@@ -147,12 +203,20 @@ export default function client() {
           e.submitter.disabled = false;
         }
       };
+      if (localStorage.cfProfile) {
+        const profile = JSON.parse(localStorage.cfProfile);
+        $("nameBox").value = profile.name;
+        $("num").value = profile.num;
+        $("remember").checked = true;
+        $("enroll").requestSubmit();
+      }
     } catch (e) {
       $("home").innerHTML =
         "<section class=card>" + esc(e.message) + "</section>";
     }
   }
   function enter(room) {
+    pro.reset();
     id = room;
     data = null;
     previous = "";
@@ -164,24 +228,23 @@ export default function client() {
       $(x).innerHTML = "";
     poll();
   }
+  let pollSeq = 0;
   async function poll() {
+    const seq = ++pollSeq;
     clearTimeout(timer);
     const room = id;
     if (!room) return;
     try {
       const d = await api("state");
-      if (room !== id) return;
+      if (room !== id || seq !== pollSeq) return;
       data = d;
-      delay = 3000;
+      delay = 2000;
       $("status").textContent =
         (teacher ? "" : "已签到 · ") +
         (d.finished ? "课堂已结束" : "同步于 " + clock(Date.now()));
       $("title").textContent = d.title;
       $("finish").hidden = !teacher || !!d.finished;
-      if (!teacher && d.finished) {
-        $("room").innerHTML = hero(d.title, "课堂已结束，感谢参与。");
-        return;
-      }
+      pro.tick(d);
       const sig =
         JSON.stringify({ ...d, now: 0, qr: null }) + tab + (d.ends > d.now);
       if (previous !== sig) {
@@ -192,7 +255,7 @@ export default function client() {
       delay = Math.min(30000, delay * 2);
       $("status").textContent = "同步失败，正在重试 · " + e.message;
     }
-    if (id === room) timer = setTimeout(poll, delay);
+    if (id === room && seq === pollSeq) timer = setTimeout(poll, delay);
   }
   function draw(el) {
     const n = data.size;
@@ -222,6 +285,30 @@ export default function client() {
   const abc = "ABCDEF";
   const action = (op, text, cls = "") =>
     `<button class="${cls}" data-op="${op}">${text}</button>`;
+  let quick = false,
+    autoShow = false;
+  const pro = extras({
+    $,
+    api,
+    send,
+    esc,
+    say,
+    draw,
+    action,
+    card,
+    teacher,
+    abc,
+    date,
+    clock,
+    percent,
+    random,
+    get: () => data,
+    go: (x) => {
+      tab = x;
+      previous = "";
+      render();
+    },
+  });
   function render() {
     const d = data,
       { rows, roster, quizzes, calls, finished } = d;
@@ -242,7 +329,9 @@ export default function client() {
         stat("点名次数", calls.length) +
         "</div>";
     $("tabs").innerHTML = (
-      teacher ? ["考勤", "答题", "点名", "讨论", "报告"] : ["答题", "讨论"]
+      teacher
+        ? ["考勤", "课件", "脉搏", "题库", "答题", "点名", "讨论", "报告"]
+        : ["答题", "脉搏", "讨论", "错题本"]
     )
       .map(
         (x) =>
@@ -321,7 +410,10 @@ export default function client() {
           .map((q) => {
             const total = q.answers?.length;
             return card(
-              esc(q.question),
+              esc(q.question) +
+                (q.closed && q.explain
+                  ? "<p>解析 · " + esc(q.explain) + "</p>"
+                  : ""),
               "<p>" +
                 (q.closed ? "已收题" : "作答中") +
                 (teacher
@@ -443,7 +535,26 @@ export default function client() {
       $("formArea").innerHTML = form;
       $("formArea").dataset.template = form;
     }
-    $("panel").innerHTML = panel;
+    const keepSearch =
+      tab === "题库" &&
+      document.activeElement === $("searchBank") &&
+      $("searchBank");
+    const pos = keepSearch?.selectionStart;
+    $("panel").innerHTML = pro.decorate(tab, panel);
+    if (keepSearch)
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          if ($("searchBank")) {
+            $("searchBank").focus({ preventScroll: true });
+            $("searchBank").setSelectionRange(pos, pos);
+          }
+        }),
+      );
+    pro.after(tab);
+    if (autoShow) {
+      autoShow = false;
+      pro.show();
+    }
     if ($("qr")) {
       draw($("qr"));
       sync = Date.now();
@@ -462,13 +573,26 @@ export default function client() {
       return [
         r.num,
         r.name,
-        mark ? "已签到" : "未签到",
+        r.status && r.status !== "正常" ? r.status : mark ? "已签到" : "未签到",
         answers.length,
         answers.filter((q) =>
           q.answers.some((a) => a.num === r.num && a.choice === q.correct),
         ).length,
         data.calls.filter((c) => c.num === r.num).length,
         mark ? date(mark.ts) : "",
+        r.major || "未填写",
+        percent(
+          answers.filter((q) =>
+            q.answers.some((a) => a.num === r.num && a.choice === q.correct),
+          ).length,
+          answers.length,
+        ),
+        ...data.quizzes.map((q) => {
+          const a = q.answers.find((a) => a.num === r.num);
+          return !a
+            ? "未答"
+            : abc[a.choice] + (q.correct === a.choice ? " ✓" : " ×");
+        }),
       ];
     });
   }
@@ -591,7 +715,18 @@ export default function client() {
         "课堂成绩.csv",
         "\uFEFF" +
           [
-            ["学号", "姓名", "状态", "作答", "答对", "点名", "签到时间"],
+            [
+              "学号",
+              "姓名",
+              "状态",
+              "作答",
+              "答对",
+              "点名",
+              "签到时间",
+              "专业",
+              "正确率",
+              ...data.quizzes.map((q, i) => "第" + (i + 1) + "题"),
+            ],
             ...results(),
           ]
             .map((row) =>

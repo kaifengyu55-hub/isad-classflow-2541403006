@@ -1,3 +1,4 @@
+import { storeFor } from "./records.js";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
@@ -62,6 +63,7 @@ export async function start() {
   let teacher = "http://127.0.0.1:" + port;
   if (ip === "127.0.0.1")
     console.warn("仅能在本机测试。请先连接 Wi-Fi 或打开热点，再重新运行。");
+  const save = storeFor(DB);
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, origin);
@@ -97,7 +99,15 @@ export async function start() {
           headers: req.headers,
           body: body || undefined,
         }),
-        { DB },
+        {
+          DB,
+          files:
+            req.socket.remoteAddress === "127.0.0.1" &&
+            req.headers.host === "127.0.0.1:" + port &&
+            req.headers.origin === teacher
+              ? save
+              : undefined,
+        },
       );
       res.writeHead(r.status, Object.fromEntries(r.headers));
       res.end(await r.text());
