@@ -1,6 +1,6 @@
 # GitHub Issue 提交模板（复制到课程仓库 `DSDH-ar/ISAD` 新建 Issue）
 
-> **注意**：请先在课堂现场完成演示与验证，再将以下内容中的 `<学号>`、`<姓名>`、`<你的GitHub用户名>` 及现场验证记录（以及 `<你的GitHub用户名>`、实际现场演示记录）替换为真实信息后提交。
+> **注意**：请先在课堂现场完成演示与验证，再将以下内容中的 `<学号>`、`<姓名>`、`kaifengyu55-hub` 及现场验证记录（以及 `kaifengyu55-hub`、实际现场演示记录）替换为真实信息后提交。
 
 ## Issue 标题
 ```text
@@ -10,7 +10,7 @@
 ## Issue 正文
 ```markdown
 ### 1. 项目仓库地址
-- 完整仓库链接：https://github.com/<你的GitHub用户名>/isad-classflow-2541403006
+- 完整仓库链接：https://github.com/kaifengyu55-hub/isad-classflow-2541403006
 
 ### 2. 选题方向与核心成果
 - **覆盖重点方向**：重点方向 1（过程化课堂数据保存在 GitHub 仓库）+ 重点方向 2（提升课堂考核的公平性与智能性）
@@ -20,7 +20,7 @@
   - **A3 教师身份改进**：移除前端明文口令，改用加盐 SHA-256 哈希 + 一次性课堂码，UI 明确安全边界
   - **A4 答题统计增强**：选项占比、正确率、防重复作答、智能学情提示、UTF-8 BOM CSV 导出与 0 作答空状态
   - **A5 过程化入仓与公平点名**：Mulberry32 可复现公平随机点名、`classroom-data/YYYY-MM-DD_<room>/` 7 文件脱敏归档、本地 Mock 沙箱保护生产库
-- **自动化验证**：`node --check` 零错误、`node test-classflow.js` 19/19 PASS、NFR-01（500 行解析校验）实测 `4 ms`、`node audit-security.js` 0 违规。
+- **自动化验证**：`node --check` 零错误、`node test-classflow.js` 21/21 PASS、NFR-01（500 行解析校验）实测 `4 ms`、`node audit-security.js` 0 违规。
 
 ### 3. AI 交互过程证明文件（D8）路径
 - 证明主文档：`08-AI交互过程证明.md`

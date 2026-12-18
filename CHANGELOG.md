@@ -93,3 +93,15 @@ node --check classflow.js && node --check classflow-cloud.js && node test-classf
 - `node --check 05-实施成果/isad-textbook-bank.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
 - `node 05-实施成果/test-classflow.js` → `通过 19 项，失败 0 项`（新增 TC-18 至 TC-19）。
 - `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。
+
+## [v2.4.0] - 2026-12-18（课件播放模式 PPT 互动 + 离线二维码 + GitHub 自动归档）
+
+### 新增（Added）
+1. **课件播放模式（方向三，`05-实施成果/classflow.js`、`05-实施成果/qr-lite.js`）**
+   - 新增全屏/沉浸式课件播放台 `openSlideMode()`（内置 5 页课程幻灯片，支持键盘翻页与导入本地图片课件），播放时可在画面上方实时飘过弹幕、底部一键从 ISAD 100 题库发布 60 秒限时题并查看统计。
+   - 新增零外部依赖标准二维码生成器 `qr-lite.js` 与 `buildJoinUrl()` / `parseJoinParams()`，播放课件时一键弹出可扫二维码，学生扫码打开页面自动预填课堂号与学生身份。
+2. **GitHub 个人仓库预配置与自动归档（`05-实施成果/classflow.js`）**
+   - 默认目标仓库预配置为 `kaifengyu55-hub/isad-classflow-2541403006`，在入仓弹窗中新增「每 3 分钟自动归档到 GitHub」开关（`toggleAutoArchive()`），仍严格拦截 `DSDH-ar/ISAD@main` 且 PAT 仅存当前会话内存。
+
+### 验证命令与结果（Verified）
+- `node --check` 全部 4 个核心 JS 文件退出码 `0`；`node 05-实施成果/test-classflow.js` → `通过 21 项，失败 0 项`；`node 05-实施成果/audit-security.js` → `0 错误`。

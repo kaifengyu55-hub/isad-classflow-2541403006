@@ -56,12 +56,14 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 
+const qrPath = path.join(__dirname, "qr-lite.js");
 const bankPath = path.join(__dirname, "isad-textbook-bank.js");
 const cloudPath = path.join(__dirname, "classflow-cloud.js");
 const corePath = path.join(__dirname, "classflow.js");
 const cloudSrc = fs.readFileSync(cloudPath, "utf8");
 const coreSrc = fs.readFileSync(corePath, "utf8");
 
+vm.runInNewContext(fs.readFileSync(qrPath, "utf8"), sandbox, { filename: "qr-lite.js" });
 vm.runInNewContext(fs.readFileSync(bankPath, "utf8"), sandbox, { filename: "isad-textbook-bank.js" });
 vm.runInNewContext(cloudSrc, sandbox, { filename: "classflow-cloud.js" });
 vm.runInNewContext(coreSrc, sandbox, { filename: "classflow.js" });
@@ -394,6 +396,27 @@ async function runTest(id, name, fn){
     const c2 = CF.drawGameCard("dare", false);
     assert.strictEqual(c2.kind, "dare");
     assert.strictEqual(c2.student, null);
+  });
+
+  /* TC-20: 课件播放模式——扫码进班链接、URL 参数解析与离线二维码 SVG 生成 */
+  await runTest("TC-20", "课件模式：扫码入班链接生成、参数解析与零依赖 QR SVG", () => {
+    const url = CF.buildJoinUrl("ISAD-2026", "https://kaifengyu55-hub.github.io/isad-classflow-2541403006/demo.html", "CF-8899");
+    assert.ok(url.includes("room=ISAD-2026") && url.includes("role=student") && url.includes("sharecode=CF-8899"));
+    const parsed = CF.parseJoinParams(url.slice(url.indexOf("?")));
+    assert.strictEqual(parsed.room, "ISAD-2026");
+    assert.strictEqual(parsed.role, "student");
+    assert.strictEqual(parsed.sharecode, "CF-8899");
+    const svg = CF.renderQrSvg(url, 180);
+    assert.ok(svg.includes("<svg") && svg.includes("<rect"), "应生成合法的离线二维码 SVG");
+  });
+
+  /* TC-21: 个人仓库默认配置与定时自动归档开关 */
+  await runTest("TC-21", "GitHub 个人仓库默认配置与自动归档开关控制", () => {
+    const cfg = CF.getRepoCfg();
+    assert.strictEqual(cfg.ownerRepo, "kaifengyu55-hub/isad-classflow-2541403006");
+    assert.strictEqual(CF.toggleAutoArchive(true), true);
+    assert.strictEqual(CF.toggleAutoArchive(false), false);
+    assert.strictEqual(typeof CF.openSlideMode, "function");
   });
 
   console.log(`=== 测试完成：通过 ${passed} 项，失败 ${failed} 项 ===`);

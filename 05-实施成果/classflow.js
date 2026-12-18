@@ -41,7 +41,8 @@
     rosterView: {filter:"全部", keyword:""},
     xlsxPromise: null,
     githubToken: "",
-    repoCfg: {ownerRepo:"", branch:"main", maskSid:true},
+    repoCfg: {ownerRepo:"kaifengyu55-hub/isad-classflow-2541403006", branch:"main", maskSid:true, autoArchive:false},
+    autoArchiveTimer: null,
     questionMeta: {},
     answeredQids: {},
     rollCallLog: [],
@@ -320,7 +321,7 @@
       if(cfg){
         var p = JSON.parse(cfg);
         if(p && typeof p === "object"){
-          state.repoCfg.ownerRepo = trim(p.ownerRepo);
+          state.repoCfg.ownerRepo = trim(p.ownerRepo) || "kaifengyu55-hub/isad-classflow-2541403006";
           state.repoCfg.branch = trim(p.branch) || "main";
           state.repoCfg.maskSid = p.maskSid !== false;
         }
@@ -1103,6 +1104,7 @@
         '<input type="password" id="cfToken" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" value="' + esc(token) + '">' +
       '</label>' +
       '<label class="cf-check"><input type="checkbox" id="cfRememberToken"' + (token ? " checked" : "") + '> 本次浏览器会话记住令牌（关闭标签页自动清除，绝不写入仓库）</label>' +
+      '<label class="cf-check"><input type="checkbox" id="cfAutoArchive"' + (state.repoCfg.autoArchive ? " checked" : "") + '> 开启自动归档：每 3 分钟自动将最新课堂数据同步到上述 GitHub 仓库</label>' +
       '<p class="cf-sub" id="cfUploadStatus">提示：也可点击「离线下载数据包」先在本地核验格式，无需 PAT。</p>';
     var foot =
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
@@ -1130,7 +1132,9 @@
     }
     if(!token){ toast("请输入 GitHub 令牌", "warn"); return; }
 
-    state.repoCfg = {ownerRepo: ownerRepo, branch: branch, maskSid: mask};
+    var autoArch = byId("cfAutoArchive") ? byId("cfAutoArchive").checked : !!state.repoCfg.autoArchive;
+    state.repoCfg = {ownerRepo: ownerRepo, branch: branch, maskSid: mask, autoArchive: autoArch};
+    toggleAutoArchive(autoArch);
     saveRepoCfg();
     state.githubToken = token;
     try {
@@ -1179,7 +1183,7 @@
         '<button type="button" class="cf-tool" data-cf="live"><span class="cf-ico">互</span><span>互动</span></button>' +
         '<button type="button" class="cf-tool" data-cf="pulse"><span class="cf-ico">脉</span><span>脉搏</span></button>' +
         '<button type="button" class="cf-tool" data-cf="danmaku" aria-pressed="false"><span class="cf-ico">弹</span><span>弹幕</span></button>' +
-        '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button><button type="button" class="cf-tool" data-cf="game"><span class="cf-ico">游</span><span>游戏</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button><button type="button" class="cf-tool" data-cf="game"><span class="cf-ico">游</span><span>游戏</span></button><button type="button" class="cf-tool" data-cf="slides"><span class="cf-ico">片</span><span>课件</span></button>' +
         '<button type="button" class="cf-tool" data-cf="export" title="归档过程化课堂数据到 GitHub"><span class="cf-ico">云</span><span>入仓</span></button>' +
       '</div>' +
       '<button type="button" class="cf-toggle" id="cfToggle" aria-expanded="false" aria-controls="cfTools" aria-label="展开 ClassFlow 课堂工具">' +
@@ -1214,6 +1218,7 @@
       else if(action === "danmaku") toggleDanmaku(btn);
       else if(action === "practice") openPractice();
       else if(action === "game") openGamePanel();
+      else if(action === "slides") openSlideMode();
       else if(action === "export") openUploadModal();
     });
   }
@@ -2621,6 +2626,283 @@
     }
   }
 
+  /* ---------------- [方向 1 增强] 定时自动归档到 GitHub ---------------- */
+  function toggleAutoArchive(enable){
+    if(state.autoArchiveTimer){ clearInterval(state.autoArchiveTimer); state.autoArchiveTimer = null; }
+    state.repoCfg.autoArchive = !!enable;
+    saveRepoCfg();
+    if(!enable) return false;
+    state.autoArchiveTimer = setInterval(function(){
+      var token = getToken();
+      var repo = state.repoCfg.ownerRepo;
+      var branch = state.repoCfg.branch || "main";
+      if(!token || !repo) return;
+      if(repo.toLowerCase() === PROTECTED_REPO.toLowerCase() && branch.toLowerCase() === "main") return;
+      collectArchivePromise().then(function(bundle){
+        var chain = Promise.resolve();
+        bundle.files.forEach(function(f){
+          chain = chain.then(function(){
+            return getRemoteSha(token, repo, branch, f.path).then(function(sha){
+              return putOnline(token, repo, branch, f.path, f.content, sha, "chore(auto-archive): 自动归档 " + f.path);
+            });
+          });
+        });
+        return chain.then(function(){
+          toast("已自动同步 " + bundle.files.length + " 个课堂数据文件到 " + repo);
+        });
+      }).catch(function(){
+        toggleAutoArchive(false);
+        toast("自动归档失败，已自动暂停定时任务，请检查 PAT 或网络", "warn");
+      });
+    }, 180000);
+    return true;
+  }
+
+  /* ---------------- [方向 3] 课件播放模式（PPT 放片 + 弹幕 + 一键发题 + 扫码进班） ---------------- */
+  function buildJoinUrl(room, baseUrl, sharecode){
+    var r = trim(room) || (liveIdentity() && liveIdentity().room) || (hasCloud() && cloud().config.defaultRoom) || "ISAD-DEMO";
+    var sc = trim(sharecode) || ("CF-" + r.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase());
+    var base = trim(baseUrl);
+    if(!base && typeof location !== "undefined" && location.href && /^https?:/.test(location.href)){
+      base = location.href.split("?")[0].split("#")[0];
+    }
+    if(!base) base = "https://kaifengyu55-hub.github.io/isad-classflow-2541403006/05-%E5%AE%9E%E6%96%BD%E6%88%90%E6%9E%9C/demo-sandbox.html";
+    return base + "?room=" + encodeURIComponent(r) + "&role=student&sharecode=" + encodeURIComponent(sc);
+  }
+
+  function parseJoinParams(searchStr){
+    var s = typeof searchStr === "string" ? searchStr : (typeof location !== "undefined" ? (location.search || "") : "");
+    var out = {room: "", role: "", sharecode: ""};
+    s.replace(/^\?/, "").split("&").forEach(function(pair){
+      if(!pair) return;
+      var idx = pair.indexOf("=");
+      if(idx < 0) return;
+      var k = decodeURIComponent(pair.slice(0, idx));
+      var v = decodeURIComponent(pair.slice(idx + 1).replace(/\+/g, " "));
+      if(k === "room" || k === "role" || k === "sharecode") out[k] = trim(v);
+    });
+    return out;
+  }
+
+  function renderQrSvg(text, px){
+    var qrLib = (typeof window !== "undefined" && window.ClassFlowQR) || (typeof globalThis !== "undefined" && globalThis.ClassFlowQR);
+    if(qrLib && qrLib.renderQrSvg) return qrLib.renderQrSvg(text, px || 180);
+    return '<div class="cf-empty">二维码模块未加载（请引入 qr-lite.js）</div>';
+  }
+
+  var DEFAULT_SLIDES = [
+    {
+      tag: "第 01 章 · 课程导论",
+      title: "信息系统分析与设计 × 智能体",
+      bullets: [
+        "系统是由相互联系、相互制约的要素构成的有机整体",
+        "WSR 方法论实践准则：懂物理 → 明事理 → 通人理",
+        "DIKW 价值链：数据 → 信息 → 知识 → 智慧"
+      ],
+      note: "提示：点击底部「扫码进班」让学生加入，或点「一键发题」检验掌握度"
+    },
+    {
+      tag: "第 03 章 · 需求分析",
+      title: "把模糊诉求转化为可验证的 SRS 需求",
+      bullets: [
+        "用例图三要素：参与者、用例、include / extend 关系",
+        "用户故事标准格式：作为 [角色]，我希望 [目标]，以便 [价值]",
+        "非功能需求必须可度量（如：500 行名册解析 <= 1 秒）"
+      ],
+      note: "课堂互动：可用右侧弹幕请学生举一个“不可度量需求”的反例"
+    },
+    {
+      tag: "第 04 章 · 总体与详细设计",
+      title: "架构分层、信任边界与数据安全",
+      bullets: [
+        "明确浏览器端、云端数据库、GitHub 仓库之间的信任边界",
+        "列级权限隔离：禁止学生端读取 cf_questions.answer_index",
+        "前端去明文口令：采用加盐 SHA-256 摘要 + 一次性课堂码"
+      ],
+      note: "点击底部「一键发题」可从 ISAD 100 题库直接抽取随堂题"
+    },
+    {
+      tag: "第 07 章 · 过程化数据与公平考核",
+      title: "让每一次课堂互动可追溯、可复核",
+      bullets: [
+        "Mulberry32 种子点名：相同种子可复现，自动跳过请假/缺勤",
+        "限时答题倒计时锁题 + 防重复提交去重统计",
+        "7 文件文本化归档至 GitHub（默认脱敏学号中间 4 位）"
+      ],
+      note: "本页可直接点击「看统计」或「学情驾驶舱」实时投屏复盘"
+    },
+    {
+      tag: "课堂总结 · Q&A",
+      title: "请发送弹幕或扫码提交本节随堂测验",
+      bullets: [
+        "使用键盘 ← / → 方向键即可流畅切换幻灯片",
+        "支持点击「导入本地图片课件」将 PPT 导出的图片直接放映",
+        "下课后可一键将本节考勤、弹幕、答卷归档至个人 GitHub 仓库"
+      ],
+      note: "按 Esc 或点击右下角「退出放映」返回工作台"
+    }
+  ];
+
+  function openSlideMode(customSlides){
+    if(typeof document === "undefined") return;
+    var slides = (Array.isArray(customSlides) && customSlides.length) ? customSlides : DEFAULT_SLIDES.slice();
+    var idx = 0;
+    var qrVisible = false;
+    var lastPushedQid = null;
+
+    var old = byId("cfSlideOverlay");
+    if(old) old.remove();
+
+    var overlay = document.createElement("div");
+    overlay.id = "cfSlideOverlay";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:10010;background:linear-gradient(135deg,#0f172a 0%,#1e293b 55%,#0f172a 100%);color:#f8fafc;display:flex;flex-direction:column;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;";
+    document.body.appendChild(overlay);
+
+    /* 确保全屏放课件时弹幕层悬浮在课件之上 */
+    var dmLayer = byId("cfDanmaku");
+    if(dmLayer) dmLayer.style.zIndex = "10025";
+
+    function renderSlide(){
+      var s = slides[idx];
+      var id = liveIdentity();
+      var room = (id && id.room) || "ISAD-DEMO";
+      var joinUrl = buildJoinUrl(room);
+      var stageHtml = s.imageUrl
+        ? '<img src="' + esc(s.imageUrl) + '" alt="课件图片" style="max-width:100%;max-height:70vh;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.45);object-fit:contain;">'
+        : (
+          '<div style="width:min(920px,92vw);background:rgba(255,255,255,0.06);border:1px solid rgba(148,163,184,0.22);backdrop-filter:blur(18px);border-radius:22px;padding:42px 46px;box-shadow:0 24px 64px rgba(0,0,0,.45);">' +
+            '<div style="display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(59,130,246,0.22);color:#93c5fd;font-size:13px;font-weight:600;margin-bottom:14px;">' + esc(s.tag || ("第 " + (idx + 1) + " 页")) + '</div>' +
+            '<h2 style="margin:0 0 22px;font-size:clamp(24px,3.6vw,40px);line-height:1.25;letter-spacing:-0.02em;color:#ffffff;">' + esc(s.title) + '</h2>' +
+            '<ul style="margin:0;padding-left:22px;font-size:clamp(16px,2vw,22px);line-height:1.75;color:#e2e8f0;">' +
+              (s.bullets || []).map(function(b){ return '<li style="margin:10px 0;">' + esc(b) + '</li>'; }).join("") +
+            '</ul>' +
+            (s.note ? '<p style="margin:26px 0 0;padding-top:14px;border-top:1px solid rgba(148,163,184,0.2);font-size:14px;color:#94a3b8;">' + esc(s.note) + '</p>' : "") +
+          '</div>'
+        );
+
+      var qrBoxHtml = qrVisible ? (
+        '<div style="position:fixed;right:24px;top:72px;z-index:10020;width:240px;background:#ffffff;color:#0f172a;border-radius:16px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.45);text-align:center;">' +
+          '<div style="font-weight:700;font-size:15px;margin-bottom:6px;">📱 扫码进入课堂</div>' +
+          '<div style="font-size:12px;color:#475569;margin-bottom:10px;">课堂号：<b>' + esc(room) + '</b></div>' +
+          '<div style="display:flex;justify-content:center;">' + renderQrSvg(joinUrl, 176) + '</div>' +
+          '<button type="button" id="cfSlideCopyUrl" class="cf-btn" style="width:100%;margin-top:10px;min-height:38px;">复制学生入班链接</button>' +
+        '</div>'
+      ) : "";
+
+      overlay.innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 22px;background:rgba(15,23,42,0.75);border-bottom:1px solid rgba(148,163,184,0.18);">' +
+          '<div style="display:flex;align-items:center;gap:10px;">' +
+            '<span style="background:#2563eb;color:#fff;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;">课件播放模式</span>' +
+            '<span style="font-size:14px;color:#cbd5e1;">课堂 <b>' + esc(room) + '</b> · 第 ' + (idx + 1) + ' / ' + slides.length + ' 页</span>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<label class="cf-btn ghost" style="min-height:36px;padding:6px 12px;cursor:pointer;background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(148,163,184,0.3);">📂 导入图片课件<input id="cfSlideImgInput" type="file" accept="image/*" multiple hidden></label>' +
+            '<button type="button" id="cfSlideFs" class="cf-btn ghost" style="min-height:36px;padding:6px 12px;background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(148,163,184,0.3);">⛶ 全屏</button>' +
+            '<button type="button" id="cfSlideExit" class="cf-btn danger" style="min-height:36px;padding:6px 12px;">退出放映</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="flex:1;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto;">' + stageHtml + '</div>' +
+        qrBoxHtml +
+        '<div style="display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 18px;background:rgba(15,23,42,0.88);border-top:1px solid rgba(148,163,184,0.18);">' +
+          '<button type="button" id="cfSlidePrev" class="cf-btn ghost" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(148,163,184,0.3);">← 上一页</button>' +
+          '<button type="button" id="cfSlideNext" class="cf-btn ghost" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(148,163,184,0.3);">下一页 →</button>' +
+          '<button type="button" id="cfSlideQr" class="cf-btn" style="background:#059669;">' + (qrVisible ? "隐藏二维码" : "📱 扫码进入课堂") + '</button>' +
+          '<button type="button" id="cfSlideQuiz" class="cf-btn">📝 放映时一键发题(60s)</button>' +
+          '<button type="button" id="cfSlideDm" class="cf-btn ghost" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(148,163,184,0.3);">' + (state.danmakuOn ? "💬 关闭弹幕" : "💬 开启弹幕") + '</button>' +
+          '<button type="button" id="cfSlideShoot" class="cf-btn ghost" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(148,163,184,0.3);">✨ 演示弹幕</button>' +
+          (lastPushedQid ? '<button type="button" id="cfSlideStats" class="cf-btn ghost" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(148,163,184,0.3);">📊 当前题统计</button>' : "") +
+        '</div>';
+
+      byId("cfSlidePrev").onclick = function(){ idx = (idx - 1 + slides.length) % slides.length; renderSlide(); };
+      byId("cfSlideNext").onclick = function(){ idx = (idx + 1) % slides.length; renderSlide(); };
+      byId("cfSlideQr").onclick = function(){ qrVisible = !qrVisible; renderSlide(); };
+      byId("cfSlideExit").onclick = closeSlides;
+      byId("cfSlideFs").onclick = function(){
+        if(!document.fullscreenElement && overlay.requestFullscreen) overlay.requestFullscreen().catch(function(){});
+        else if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+      };
+      byId("cfSlideDm").onclick = function(){
+        toggleDanmaku();
+        var l = byId("cfDanmaku");
+        if(l) l.style.zIndex = "10025";
+        renderSlide();
+      };
+      byId("cfSlideShoot").onclick = function(){
+        if(!state.danmakuOn) toggleDanmaku();
+        var l = byId("cfDanmaku");
+        if(l) l.style.zIndex = "10025";
+        shoot("【课件第" + (idx + 1) + "页】老师讲得很清楚，DIKW 链瞬间懂了！");
+      };
+      byId("cfSlideQuiz").onclick = function(){
+        var curId = liveIdentity();
+        if(!curId || curId.role !== "teacher"){
+          cloud().enableMockMode(true);
+          cloud().setIdentity("teacher", room, "丁老师");
+        }
+        var qs = getTextbookBank().questions || [];
+        var pick = qs.length ? qs[Math.floor(Math.random() * qs.length)] : {
+          id: 1, stem: "需求分析阶段的核心产出是什么？", options: ["SRS 需求规格说明书", "部署脚本", "硬件采购单", "值班表"], answer: 0
+        };
+        cloud().publishQuestion({
+          stem: "[课件随堂题 #" + pick.id + "] " + pick.stem,
+          options: pick.options,
+          answer_index: pick.answer,
+          duration_sec: 60
+        }).then(function(rows){
+          lastPushedQid = rows && rows[0] && rows[0].id;
+          if(lastPushedQid){
+            state.questionMeta[String(lastPushedQid)] = {answer_index: pick.answer, stem: pick.stem, options: pick.options, duration_sec: 60, deadline_at: rows[0].deadline_at};
+            saveQMeta();
+          }
+          toast("已在放映中发布限时题 #" + pick.id + "（60秒）");
+          renderSlide();
+        }).catch(function(err){ toast(err.message, "warn"); });
+      };
+      if(byId("cfSlideStats")){
+        byId("cfSlideStats").onclick = function(){
+          if(state.modal) state.modal.style.zIndex = "10030";
+          showStats(lastPushedQid);
+          if(state.modal) state.modal.style.zIndex = "10030";
+        };
+      }
+      if(byId("cfSlideCopyUrl")){
+        byId("cfSlideCopyUrl").onclick = function(){
+          if(navigator.clipboard && navigator.clipboard.writeText){
+            navigator.clipboard.writeText(joinUrl).then(function(){ toast("已复制学生入班链接"); }).catch(function(){ toast(joinUrl); });
+          }else{
+            toast("入班链接：" + joinUrl);
+          }
+        };
+      }
+      var imgInput = byId("cfSlideImgInput");
+      if(imgInput){
+        imgInput.onchange = function(){
+          var files = Array.prototype.slice.call(imgInput.files || []);
+          if(!files.length) return;
+          slides = files.map(function(f, i){
+            return {tag: "导入课件", title: f.name, imageUrl: URL.createObjectURL(f)};
+          });
+          idx = 0;
+          toast("已导入 " + slides.length + " 页图片课件");
+          renderSlide();
+        };
+      }
+    }
+
+    function onKey(e){
+      if(e.key === "ArrowRight" || e.key === "PageDown"){ idx = (idx + 1) % slides.length; renderSlide(); }
+      else if(e.key === "ArrowLeft" || e.key === "PageUp"){ idx = (idx - 1 + slides.length) % slides.length; renderSlide(); }
+      else if(e.key === "Escape"){ closeSlides(); }
+    }
+    function closeSlides(){
+      document.removeEventListener("keydown", onKey);
+      if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+      overlay.remove();
+    }
+    document.addEventListener("keydown", onKey);
+    renderSlide();
+  }
+
   /* ---------------- 启动 ---------------- */
   if(typeof document !== "undefined"){
     document.addEventListener("DOMContentLoaded", function(){
@@ -2672,6 +2954,12 @@
     drawGameCard: drawGameCard,
     addCustomGameCard: addCustomGameCard,
     getTextbookBank: getTextbookBank,
+    openSlideMode: openSlideMode,
+    buildJoinUrl: buildJoinUrl,
+    parseJoinParams: parseJoinParams,
+    renderQrSvg: renderQrSvg,
+    toggleAutoArchive: toggleAutoArchive,
+    getRepoCfg: function(){ return state.repoCfg; },
     toggleDanmaku: toggleDanmaku,
     rosterJson: rosterJson,
     getRoster: function(){ return state.roster; }

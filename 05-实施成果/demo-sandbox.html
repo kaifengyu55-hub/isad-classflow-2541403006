@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ClassFlow v2.3 · 智能课堂互动与学情工作台（2541403006-俞楷锋）</title>
+  <title>ClassFlow v2.4 · 智能课堂互动与学情工作台（2541403006-俞楷锋）</title>
   <style>
     :root {
       --bg: #f6f8fb;
@@ -547,7 +547,7 @@
     <div class="topbar-inner">
       <div class="brand">
         <span class="brand-mark">CF</span>
-        <span>ClassFlow v2.3 工作台</span>
+        <span>ClassFlow v2.4 工作台</span>
         <span class="status-pill"><span class="status-dot"></span>本地 Mock 沙盒已就绪</span>
       </div>
       <div class="topbar-actions">
@@ -670,9 +670,19 @@
         <h3>课堂破冰小游戏</h3>
         <p>内置「真心话大冒险（联动花名册防重抽）」与「30 秒 ISAD 真题快问快答连击挑战」，轻松活跃课堂。</p>
       </button>
+
+      <button type="button" class="action-card" data-launch="slides">
+        <div class="card-top">
+          <span class="card-icon">片</span>
+          <span class="card-arrow">开始放映 →</span>
+        </div>
+        <h3>课件播放模式（PPT 课堂）</h3>
+        <p>全屏放映课件（支持导入本地图片 PPT），播放中一键发题、全屏飘弹幕、弹出真实可扫二维码进班。</p>
+      </button>
     </section>
   </main>
 
+  <script src="qr-lite.js"></script>
   <script src="isad-textbook-bank.js"></script>
   <script src="classflow-cloud.js"></script>
   <script src="classflow.js"></script>
@@ -738,11 +748,26 @@
         else if(target === "history") window.ClassFlow.openArchiveHistory();
         else if(target === "practice") window.ClassFlow.openPractice();
         else if(target === "game") window.ClassFlow.openGamePanel();
+        else if(target === "slides") window.ClassFlow.openSlideMode();
         setTimeout(refreshKpis, 200);
       });
 
       document.addEventListener("DOMContentLoaded", function(){
-        setTimeout(refreshKpis, 120);
+        setTimeout(function(){
+          refreshKpis();
+          if(window.ClassFlow && window.ClassFlow.parseJoinParams){
+            var jp = window.ClassFlow.parseJoinParams(location.search);
+            if(jp.room){
+              window.ClassFlow.openLive();
+              setTimeout(function(){
+                var rEl = document.getElementById("cfLiveRoom");
+                var roleEl = document.getElementById("cfLiveRole");
+                if(rEl) rEl.value = jp.room;
+                if(roleEl && jp.role === "student") roleEl.value = "student";
+              }, 80);
+            }
+          }
+        }, 120);
       });
     })();
   </script>
