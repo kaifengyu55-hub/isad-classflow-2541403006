@@ -1,0 +1,15 @@
+{
+  "schema_version": "2.0",
+  "course": "信息系统分析与设计",
+  "room": "ISAD-DEMO",
+  "date": "2026-12-18",
+  "generated_at": "2026-12-18T11:58:00.144Z",
+  "privacy_masked": true,
+  "counts": {
+    "students": 8,
+    "danmaku": 2,
+    "questions": 2,
+    "answers": 12,
+    "rollcalls": 1
+  }
+}
