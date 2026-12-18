@@ -207,17 +207,19 @@
     var quiet = 3;
     var total = qr.size + quiet * 2;
     var px = pxSize || 180;
-    var rects = [];
+    var cmds = [];
     for(var r = 0; r < qr.size; r++){
-      for(var c = 0; c < qr.size; c++){
-        if(qr.matrix[r][c]){
-          rects.push('<rect x="' + (c + quiet) + '" y="' + (r + quiet) + '" width="1" height="1" fill="#0f172a"/>');
-        }
+      var c = 0;
+      while(c < qr.size){
+        if(!qr.matrix[r][c]){ c++; continue; }
+        var start = c;
+        while(c < qr.size && qr.matrix[r][c]) c++;
+        cmds.push("M" + (start + quiet) + " " + (r + quiet) + "h" + (c - start) + "v1h-" + (c - start) + "z");
       }
     }
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + total + ' ' + total + '" width="' + px + '" height="' + px + '" role="img" aria-label="课堂扫码二维码" style="display:block;background:#ffffff;border-radius:12px;border:1px solid #e2e8f0;">' +
       '<rect width="' + total + '" height="' + total + '" fill="#ffffff"/>' +
-      rects.join("") +
+      '<path d="' + cmds.join("") + '" fill="#0f172a"/>' +
     '</svg>';
   }
 

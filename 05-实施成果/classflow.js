@@ -2280,6 +2280,7 @@
     if(typeof document === "undefined") return;
     var layer = byId("cfDanmaku");
     if(!layer || layer.hidden || !text) return;
+    while(layer.childNodes.length >= 18) layer.removeChild(layer.firstChild);
     var item = document.createElement("span");
     item.className = "cf-danmaku-item";
     item.textContent = text;
@@ -2770,7 +2771,7 @@
       var stageHtml = s.imageUrl
         ? '<img src="' + esc(s.imageUrl) + '" alt="课件图片" style="max-width:100%;max-height:70vh;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.45);object-fit:contain;">'
         : (
-          '<div style="width:min(920px,92vw);background:rgba(255,255,255,0.06);border:1px solid rgba(148,163,184,0.22);backdrop-filter:blur(18px);border-radius:22px;padding:42px 46px;box-shadow:0 24px 64px rgba(0,0,0,.45);">' +
+          '<div style="width:min(920px,92vw);background:rgba(255,255,255,0.06);border:1px solid rgba(148,163,184,0.22);border-radius:22px;padding:42px 46px;box-shadow:0 24px 64px rgba(0,0,0,.45);">' +
             '<div style="display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(59,130,246,0.22);color:#93c5fd;font-size:13px;font-weight:600;margin-bottom:14px;">' + esc(s.tag || ("第 " + (idx + 1) + " 页")) + '</div>' +
             '<h2 style="margin:0 0 22px;font-size:clamp(24px,3.6vw,40px);line-height:1.25;letter-spacing:-0.02em;color:#ffffff;">' + esc(s.title) + '</h2>' +
             '<ul style="margin:0;padding-left:22px;font-size:clamp(16px,2vw,22px);line-height:1.75;color:#e2e8f0;">' +

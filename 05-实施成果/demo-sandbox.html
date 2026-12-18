@@ -9,7 +9,7 @@
       --bg: #f6f8fb;
       --bg-mesh-1: rgba(37, 99, 235, 0.08);
       --bg-mesh-2: rgba(16, 185, 129, 0.07);
-      --surface: rgba(255, 255, 255, 0.86);
+      --surface: #ffffff;
       --surface-solid: #ffffff;
       --surface-subtle: #f1f5f9;
       --border: rgba(15, 23, 42, 0.09);
@@ -33,7 +33,7 @@
       --bg: #090e1a;
       --bg-mesh-1: rgba(59, 130, 246, 0.16);
       --bg-mesh-2: rgba(16, 185, 129, 0.12);
-      --surface: rgba(15, 23, 42, 0.78);
+      --surface: #111827;
       --surface-solid: #111827;
       --surface-subtle: #1e293b;
       --border: rgba(148, 163, 184, 0.16);
@@ -62,7 +62,7 @@
       color: var(--text);
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
-      transition: background-color .25s ease, color .25s ease;
+      
     }
 
     /* 顶部毛玻璃导航栏 */
@@ -70,8 +70,7 @@
       position: sticky;
       top: 0;
       z-index: 100;
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
+      
       background: var(--surface);
       border-bottom: 1px solid var(--border);
     }
@@ -145,7 +144,7 @@
     /* Hero 区域 */
     .hero {
       background: var(--surface);
-      backdrop-filter: blur(16px);
+      
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       padding: 28px;
@@ -231,7 +230,7 @@
       font: inherit;
       color: inherit;
       background: var(--surface);
-      backdrop-filter: blur(14px);
+      
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       padding: 20px;
@@ -241,7 +240,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      min-height: 148px;
+      min-height: 148px; contain: layout style paint;
     }
     .action-card:hover, .action-card:focus-visible {
       transform: translateY(-3px);
@@ -290,7 +289,7 @@
       flex-wrap: wrap;
       gap: 6px;
       background: var(--surface);
-      backdrop-filter: blur(18px);
+      
       padding: 6px;
       border-radius: 999px;
       border: 1px solid var(--border);
@@ -337,8 +336,8 @@
     .cf-modal {
       position: fixed;
       inset: 0;
-      background: rgba(9, 14, 26, 0.52);
-      backdrop-filter: blur(6px);
+      background: rgba(9, 14, 26, 0.62);
+      
       z-index: 9995;
       display: flex;
       align-items: center;
@@ -537,9 +536,9 @@
       padding: 5px 14px;
       border-radius: 999px;
       box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
-      animation: cfFly linear forwards;
+      will-change: transform; contain: layout style paint; animation: cfFly linear forwards;
     }
-    @keyframes cfFly { from { transform: translateX(0); } to { transform: translateX(calc(-100vw - 100%)); } }
+    @keyframes cfFly { from { transform: translate3d(0,0,0); } to { transform: translate3d(calc(-100vw - 100%),0,0); } }
   </style>
 </head>
 <body>
