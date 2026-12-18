@@ -21,3 +21,22 @@ jobs:
             05-实施成果/Start.*
             05-实施成果/README.md
             05-实施成果/THIRD-PARTY.txt
+  portable:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/exam-lan' && startsWith(github.event.head_commit.message, 'release(lan-v1.1.0)')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash package-lan.sh
+      - name: Validate offline package and attach to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist/portable
+          sha256sum -c SHA256SUMS.txt
+          unzip -q ClassFlow-linux-x64.zip
+          ClassFlow-linux-x64/runtime/node -v
+          ClassFlow-linux-x64/runtime/node --check ClassFlow-linux-x64/classroom.cjs
+          gh release upload lan-v1.1.0 ClassFlow-*.zip SHA256SUMS.txt
