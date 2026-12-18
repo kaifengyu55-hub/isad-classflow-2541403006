@@ -2592,7 +2592,6 @@ var app_default = {
 };
 
 // local.js
-var import_promises = require("node:readline/promises");
 var import_node_child_process = require("node:child_process");
 function database(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -2621,29 +2620,24 @@ function database(path) {
 }
 async function start() {
   const DB = database("attendance.sqlite");
-  const port = Number(process.env.PORT || 3e3);
+  let port = Number(process.env.PORT || 3e3);
   const ips = Object.entries((0, import_node_os.networkInterfaces)()).flatMap(
     ([name, list]) => list.filter((i) => i.family === "IPv4" && !i.internal).map((i) => ({ name, address: i.address }))
   );
   let ip = process.env.LAN_IP;
-  if (!ip && ips.length > 1 && process.stdin.isTTY) {
-    ips.forEach((i, n) => console.log(n + 1, i.name, i.address));
-    const rl = (0, import_promises.createInterface)({
-      input: process.stdin,
-      output: process.stdout
-    });
-    const index = Number(
-      await rl.question("选择学生所在 Wi-Fi 或热点的网卡编号 [1] ") || 1
+  const score = ({ name, address }) => (/virtual|vmnet|docker|veth|vpn|tun|bridge|wsl|tailscale/i.test(name) ? -80 : 0) + (/^192\.168\.137\./.test(address) ? 50 : 0) + (/^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(address) ? 15 : 0) + (/wi-?fi|wlan|无线|en0|wlp/i.test(name) ? 10 : 0);
+  ips.sort((a, b) => score(b) - score(a));
+  if (ips.length > 1)
+    console.log(
+      "自动选用",
+      ip || ips[0].address,
+      "，可用 LAN_IP 指定其他本机地址。"
     );
-    rl.close();
-    if (!ips[index - 1]) throw Error("网卡编号无效，请重新启动");
-    ip = ips[index - 1].address;
-  }
   ip = ip || ips[0]?.address || "127.0.0.1";
   if (ip !== "127.0.0.1" && !ips.some((i) => i.address === ip))
     throw Error("该地址不属于本机网卡");
-  const origin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : "http://" + ip + ":" + port;
-  const teacher = "http://127.0.0.1:" + port;
+  let origin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : "http://" + ip + ":" + port;
+  let teacher = "http://127.0.0.1:" + port;
   if (ip === "127.0.0.1")
     console.warn("仅能在本机测试。请先连接 Wi-Fi 或打开热点，再重新运行。");
   const server = (0, import_node_http.createServer)(async (req, res) => {
@@ -2689,6 +2683,13 @@ async function start() {
     }
   });
   server.on("error", (e) => {
+    if (e.code === "EADDRINUSE" && !process.env.PORT && !process.env.PUBLIC_URL && port < 3010) {
+      port++;
+      origin = "http://" + ip + ":" + port;
+      teacher = "http://127.0.0.1:" + port;
+      server.listen(port, "0.0.0.0");
+      return;
+    }
     console.error(
       e.code === "EADDRINUSE" ? "端口已被占用，请关闭旧窗口或设置 PORT" : e.message
     );
@@ -2703,7 +2704,7 @@ async function start() {
       "\n使用虚构数据。学生连接同一可信 Wi-Fi，关闭窗口将停止服务。"
     );
     if (process.env.OPEN_BROWSER === "1") {
-      const [bin, ...args] = process.platform === "win32" ? ["cmd", "/c", "start", "", teacher] : [process.platform === "darwin" ? "open" : "xdg-open", teacher];
+      const [bin, ...args] = process.platform === "win32" ? ["rundll32.exe", "url.dll,FileProtocolHandler", teacher] : [process.platform === "darwin" ? "open" : "xdg-open", teacher];
       (0, import_node_child_process.spawn)(bin, args, { stdio: "ignore" }).on(
         "error",
         () => console.warn("请手动打开教师网址")
