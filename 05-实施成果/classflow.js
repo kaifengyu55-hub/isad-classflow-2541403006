@@ -1429,10 +1429,10 @@
     var guess = guessMapping(parsed);
     var keys = ["序号", "学号", "姓名", "专业", "状态", "备注"];
     var selects = parsed.header.map(function(h, i){
-      return '<select data-col="' + i + '" aria-label="第' + (i + 1) + '列映射">' +
+      return '<th><select data-col="' + i + '" aria-label="第' + (i + 1) + '列映射" style="min-width:78px;padding:4px 6px;border-radius:6px;border:1px solid #cbd5e1;">' +
         '<option value="">不使用</option>' +
         keys.map(function(k){ return '<option value="' + k + '"' + (guess[k] === i ? " selected" : "") + '>' + k + "</option>"; }).join("") +
-        "</select>";
+        "</select></th>";
     }).join("");
 
     function paintValidation(mapping){
@@ -1441,7 +1441,7 @@
       var check = validateRosterRows(parsed, mapping, existing);
       var head = "<tr><th>行号</th>" + selects + "<th>校验状态</th></tr>" +
         "<tr><th>#</th>" + parsed.header.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "<th>说明</th></tr>";
-      var body = parsed.rows.slice(0, 12).map(function(row, idx){
+      var body = parsed.rows.map(function(row, idx){
         var meta = check.rowMeta[idx] || {line: idx + 1, status: "ok", type: "ok", message: ""};
         var rowStyle = meta.status === "skip"
           ? ' style="background:#fee2e2;color:#991b1b;"'
@@ -1466,7 +1466,7 @@
       box.innerHTML =
         '<div class="cf-preview-head">共识别 ' + parsed.rows.length + ' 行 · 预校验：<b>' + esc(check.summaryText) + '</b>' +
           (check.filledMajorCount ? (' · 自动补全专业 ' + check.filledMajorCount + ' 行') : "") + '</div>' +
-        '<div class="cf-table-scroll"><table class="cf-table cf-preview-table"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>" +
+        '<div class="cf-table-scroll" style="max-height:360px;overflow-y:auto;"><table class="cf-table cf-preview-table"><thead style="position:sticky;top:0;z-index:2;">' + head + "</thead><tbody>" + body + "</tbody></table></div>" +
         issuesHtml +
         '<button type="button" class="cf-btn" id="cfConfirm">确认导入（' + check.valid.length + ' 行）</button>';
       box.hidden = false;
@@ -1962,9 +1962,9 @@
               esc(it.stem.slice(0, 32)) + ' · ' + it.total + '人 · ' + (it.accuracy !== null ? (it.accuracy + "%") : "未评分") + '</span></div>';
           }).join("") : '<div class="cf-empty">尚未发布随堂题目</div>') + '</div>';
         var scorecards = buildStudentScorecard(state.roster, qs, map, state.questionMeta);
-        body += '<h4 class="cf-h4">学生个人学情成绩单（前 12 名）</h4>' +
-          (scorecards.length ? '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>姓名</th><th>考勤</th><th>已答</th><th>答对</th><th>正确率</th></tr></thead><tbody>' +
-            scorecards.slice(0, 12).map(function(c){
+        body += '<h4 class="cf-h4">学生个人学情成绩单（共 ' + scorecards.length + ' 人）</h4>' +
+          (scorecards.length ? '<div class="cf-table-scroll" style="max-height:280px;overflow-y:auto;"><table class="cf-table"><thead style="position:sticky;top:0;z-index:2;"><tr><th>姓名</th><th>考勤</th><th>已答</th><th>答对</th><th>正确率</th></tr></thead><tbody>' +
+            scorecards.map(function(c){
               return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.status) + '</td><td>' + c.answered + '</td><td>' + c.correct + '</td><td><b>' + c.accuracy + '%</b></td></tr>';
             }).join("") + '</tbody></table></div>' : '<div class="cf-empty">暂无学生成绩记录</div>');
         var foot =
