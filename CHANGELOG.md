@@ -44,3 +44,19 @@ node --check classflow.js && node --check classflow-cloud.js && node test-classf
 - `feat(assessment): 实现答题统计增强与学情提示(A4)、可复现公平点名与过程数据入仓(A5)`
 - `test(classflow): 添加 Node.js 自动化测试脚本(12项全通过)与离线演示沙箱`
 - `docs(delivery): 添加 D6 测试报告、D7 部署交付手册与 D8 AI交互过程证明`
+
+## [v2.1.0] - 2026-12-18（俞楷锋 2541403006 拓展增强）
+
+### 新增（Added）
+1. **限时答题倒计时与超时自动锁题（`05-实施成果/classflow.js`、`05-实施成果/classflow-cloud.js`）**
+   - 教师端发题新增限时选项（不限时 / 30s / 60s / 120s / 180s），Mock 通道同步 `duration_sec` 与 `deadline_at`（仍严格隔离 `answer_index`）。
+   - 新增纯函数 `getQuestionTimerState(q, nowMs)` 与学生端实时倒计时 `#cfQTimer`，超时后自动禁用选项并拦截迟交。
+2. **教师端多题学情驾驶舱与零依赖本地 SVG 柱状图（`05-实施成果/classflow.js`）**
+   - 新增 `computeDashboardMetrics()` 与 `renderAccuracyBarSvg()`，离线渲染出勤率、答题参与率、平均正确率及各题正确率柱状图，并自动定位最薄弱题目给出讲解建议；单题 `showStats()` 同步内嵌选项分布 SVG 柱状图。
+3. **课堂历史归档本地索引与查询面板（`05-实施成果/classflow.js`）**
+   - 新增 `saveArchiveHistory()`、`loadArchiveHistory()`、`searchArchiveHistory()` 与 `openArchiveHistory()`，每次打包归档自动留存索引，支持按课堂号/日期检索并一键导出摘要 JSON。
+
+### 验证命令与结果（Verified）
+- `node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
+- `node 05-实施成果/test-classflow.js` → `通过 15 项，失败 0 项`（新增 TC-13 至 TC-15）。
+- `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。

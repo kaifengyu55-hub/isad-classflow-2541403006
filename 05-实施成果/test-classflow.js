@@ -268,6 +268,68 @@ async function runTest(id, name, fn){
     assert.strictEqual(/console\.log\s*\(/.test(coreSrc), false, "classflow.js 不应遗留 console.log");
   });
 
+  /* TC-13: 限时答题倒计时与超时锁题 */
+  await runTest("TC-13", "限时答题倒计时状态计算与超时自动锁题拦截", () => {
+    const now = 1766000000000;
+    const activeQ = { duration_sec: 60, deadline_at: new Date(now + 25000).toISOString() };
+    const st1 = CF.getQuestionTimerState(activeQ, now);
+    assert.strictEqual(st1.limited, true);
+    assert.strictEqual(st1.expired, false);
+    assert.strictEqual(st1.remainingSec, 25);
+
+    const expiredQ = { duration_sec: 60, deadline_at: new Date(now - 5000).toISOString() };
+    const st2 = CF.getQuestionTimerState(expiredQ, now);
+    assert.strictEqual(st2.limited, true);
+    assert.strictEqual(st2.expired, true);
+    assert.strictEqual(st2.remainingSec, 0);
+
+    const unlimitedQ = { duration_sec: 0 };
+    const st3 = CF.getQuestionTimerState(unlimitedQ, now);
+    assert.strictEqual(st3.limited, false);
+    assert.strictEqual(st3.expired, false);
+  });
+
+  /* TC-14: 教师端多题学情驾驶舱指标汇总与本地 SVG 柱状图 */
+  await runTest("TC-14", "多题学情驾驶舱指标汇总与零依赖 SVG 图表生成", () => {
+    const roster = { 学生: [
+      { 学号: "2541403001", 姓名: "甲", 状态: "在勤" },
+      { 学号: "2541403002", 姓名: "乙", 状态: "在勤" },
+      { 学号: "2541403003", 姓名: "丙", 状态: "缺勤" },
+      { 学号: "2541403004", 姓名: "丁", 状态: "在勤" }
+    ]};
+    const qs = [
+      { id: 1, stem: "需求分析产出", answer_index: 0 },
+      { id: 2, stem: "列级权限机制", answer_index: 1 }
+    ];
+    const ansMap = {
+      "1": [{ display_name: "甲", choice: 0 }, { display_name: "乙", choice: 0 }, { display_name: "丁", choice: 0 }],
+      "2": [{ display_name: "甲", choice: 1 }, { display_name: "乙", choice: 2 }, { display_name: "丁", choice: 3 }]
+    };
+    const m = CF.computeDashboardMetrics(roster, qs, ansMap, {});
+    assert.strictEqual(m.totalStudents, 4);
+    assert.strictEqual(m.presentCount, 3);
+    assert.strictEqual(m.attendanceRate, 75);
+    assert.strictEqual(m.participantCount, 3);
+    assert.strictEqual(m.participationRate, 100);
+    assert.strictEqual(m.weakestQuestion.qid, 2);
+    assert.ok(m.teachingAdvice.includes("第2题"));
+    const svg = CF.renderAccuracyBarSvg(m.perQuestion.map((x) => ({ label: x.label, value: x.accuracy })));
+    assert.ok(svg.includes("<svg") && svg.includes("100%") && svg.includes("第2题"));
+  });
+
+  /* TC-15: 课堂历史归档保存与关键词检索 */
+  await runTest("TC-15", "课堂历史归档本地索引保存与关键词检索", () => {
+    const sample1 = { baseDir: "classroom-data/2026-12-18_ISAD-101", summary: { room: "ISAD-101", date: "2026-12-18", course: "信息系统分析与设计", counts: { students: 45 } }, files: [] };
+    const sample2 = { baseDir: "classroom-data/2026-12-19_ISAD-202", summary: { room: "ISAD-202", date: "2026-12-19", course: "信息系统分析与设计", counts: { students: 48 } }, files: [] };
+    CF.saveArchiveHistory(sample1);
+    CF.saveArchiveHistory(sample2);
+    const all = CF.loadArchiveHistory();
+    assert.ok(all.length >= 2);
+    const hit = CF.searchArchiveHistory("ISAD-202");
+    assert.strictEqual(hit.length, 1);
+    assert.strictEqual(hit[0].summary.room, "ISAD-202");
+  });
+
   console.log(`=== 测试完成：通过 ${passed} 项，失败 ${failed} 项 ===`);
   if(failed > 0) process.exit(1);
 })();

@@ -309,6 +309,8 @@
     };
     if(state.mockMode){
       var db = loadMockDb();
+      var durSec = parseInt(q.duration_sec, 10) > 0 ? parseInt(q.duration_sec, 10) : 0;
+      var deadlineIso = durSec > 0 ? new Date(Date.now() + durSec * 1000).toISOString() : null;
       var row = {
         id: db.seq.q++,
         room: payload.room,
@@ -316,13 +318,15 @@
         options: payload.options,
         answer_index: payload.answer_index,
         explanation: payload.explanation,
+        duration_sec: durSec,
+        deadline_at: deadlineIso,
         published: true,
         created_at: payload.updated_at
       };
       db.questions.push(row);
       saveMockDb();
       /* 模拟列级权限隔离：返回值不暴露 answer_index 给学生通道 */
-      return Promise.resolve([{id: row.id, stem: row.stem, options: row.options, published: true, created_at: row.created_at}]);
+      return Promise.resolve([{id: row.id, stem: row.stem, options: row.options, duration_sec: row.duration_sec, deadline_at: row.deadline_at, published: true, created_at: row.created_at}]);
     }
     return ensureClient().then(function(c){
       return c.database.from("cf_questions").insert(payload).select("id, stem, options, published, created_at");
@@ -337,7 +341,7 @@
       var rows = db.questions
         .filter(function(r){ return r.room === room && r.published && r.id > n; })
         .map(function(r){
-          return {id: r.id, room: r.room, stem: r.stem, options: r.options, published: r.published, created_at: r.created_at};
+          return {id: r.id, room: r.room, stem: r.stem, options: r.options, duration_sec: r.duration_sec || 0, deadline_at: r.deadline_at || null, published: r.published, created_at: r.created_at};
         });
       return Promise.resolve(rows);
     }

@@ -530,7 +530,7 @@
     summaryCsvLines.push("答卷总数," + summary.counts.answers);
     summaryCsvLines.push("随机点名次数," + summary.counts.rollcalls);
 
-    return {
+    var bundleObj = {
       baseDir: baseDir,
       files: [
         {path: baseDir + "/roster.json", content: JSON.stringify(rosterObj, null, 2)},
@@ -543,6 +543,154 @@
       ],
       summary: summary
     };
+    saveArchiveHistory(bundleObj);
+    return bundleObj;
+  }
+
+  /* ---------------- [拓展 1] 限时答题倒计时与状态判定 ---------------- */
+  function getQuestionTimerState(q, nowMs){
+    var now = typeof nowMs === "number" ? nowMs : Date.now();
+    var dur = parseInt((q && q.duration_sec) || 0, 10) || 0;
+    var deadlineMs = null;
+    if(q && q.deadline_at){
+      var parsed = Date.parse(q.deadline_at);
+      if(!isNaN(parsed)) deadlineMs = parsed;
+    }else if(dur > 0 && q && q.created_at){
+      var cMs = Date.parse(q.created_at);
+      if(!isNaN(cMs)) deadlineMs = cMs + dur * 1000;
+    }
+    if(!deadlineMs || dur <= 0){
+      return {limited: false, durationSec: 0, deadlineMs: null, remainingSec: null, expired: false};
+    }
+    var rem = Math.max(0, Math.ceil((deadlineMs - now) / 1000));
+    return {limited: true, durationSec: dur, deadlineMs: deadlineMs, remainingSec: rem, expired: rem <= 0};
+  }
+
+  /* ---------------- [拓展 2] 教师端多题学情驾驶舱与本地 SVG 柱状图 ---------------- */
+  function computeDashboardMetrics(rosterObj, questions, answersByQid, qMeta){
+    var students = (rosterObj && rosterObj.学生) ? rosterObj.学生 : [];
+    var totalStudents = students.length;
+    var absentCount = 0;
+    students.forEach(function(s){
+      var st = trim(s.状态 || "在勤");
+      if(st === "缺勤" || st === "请假") absentCount++;
+    });
+    var presentCount = Math.max(0, totalStudents - absentCount);
+    var attendanceRate = totalStudents ? Number((presentCount * 100 / totalStudents).toFixed(1)) : 0;
+
+    var qList = questions || [];
+    var participantSet = {};
+    var perQuestion = [];
+    var accSum = 0, accCount = 0;
+    var weakest = null;
+
+    qList.forEach(function(q, idx){
+      var qidStr = String(q.id);
+      var rows = (answersByQid && answersByQid[qidStr]) ? answersByQid[qidStr] : [];
+      var meta = (qMeta && qMeta[qidStr]) ? qMeta[qidStr] : null;
+      var ansIdx = (meta && typeof meta.answer_index === "number") ? meta.answer_index : (typeof q.answer_index === "number" ? q.answer_index : null);
+      var st = computeAnswerStats(rows, ansIdx);
+      st.dedupRows.forEach(function(r){ participantSet[trim(r.display_name || "匿名") || "匿名"] = true; });
+      var item = {
+        qid: q.id,
+        label: "第" + (idx + 1) + "题",
+        stem: q.stem || ("题目 #" + q.id),
+        total: st.total,
+        accuracy: st.accuracy,
+        difficulty: st.difficulty,
+        insight: st.insight
+      };
+      perQuestion.push(item);
+      if(st.accuracy !== null){
+        accSum += st.accuracy;
+        accCount++;
+        if(!weakest || st.accuracy < weakest.accuracy) weakest = item;
+      }
+    });
+
+    var participantCount = Object.keys(participantSet).length;
+    var baseDenom = presentCount || totalStudents;
+    var participationRate = baseDenom ? Number(Math.min(100, participantCount * 100 / baseDenom).toFixed(1)) : 0;
+    var avgAccuracy = accCount ? Number((accSum / accCount).toFixed(1)) : null;
+    var teachingAdvice = "暂无随堂测验数据，发布题目并收集作答后将自动生成学情建议。";
+    if(weakest && weakest.accuracy < 70){
+      teachingAdvice = weakest.label + "（#" + weakest.qid + "）正确率较低（" + weakest.accuracy + "%），建议教师重点回顾对应知识点。";
+    }else if(accCount > 0){
+      teachingAdvice = "本节共 " + accCount + " 道已评分题目，平均正确率 " + avgAccuracy + "%，整体掌握良好。";
+    }
+
+    return {
+      totalStudents: totalStudents,
+      presentCount: presentCount,
+      attendanceRate: attendanceRate,
+      questionCount: qList.length,
+      participantCount: participantCount,
+      participationRate: participationRate,
+      avgAccuracy: avgAccuracy,
+      perQuestion: perQuestion,
+      weakestQuestion: weakest,
+      teachingAdvice: teachingAdvice
+    };
+  }
+
+  function renderAccuracyBarSvg(items){
+    var list = (items || []).filter(function(x){ return x && typeof x.value === "number"; });
+    if(!list.length) return '<div class="cf-empty">暂无可绘制的统计图表数据</div>';
+    var w = 440, h = 150, padL = 32, padB = 26, padT = 18;
+    var chartH = h - padB - padT;
+    var step = (w - padL - 12) / list.length;
+    var barW = Math.min(40, Math.max(16, step * 0.56));
+    var bars = list.map(function(it, i){
+      var val = Math.max(0, Math.min(100, it.value));
+      var bh = Math.round(chartH * val / 100);
+      var x = Math.round(padL + i * step + (step - barW) / 2);
+      var y = padT + (chartH - bh);
+      var fill = it.color || (val >= 80 ? "#059669" : (val >= 50 ? "#d97706" : "#dc2626"));
+      return '<rect x="' + x + '" y="' + y + '" width="' + barW + '" height="' + bh + '" rx="4" fill="' + fill + '"></rect>' +
+        '<text x="' + (x + barW / 2) + '" y="' + Math.max(12, y - 4) + '" text-anchor="middle" font-size="10" fill="#1e293b">' + val + '%</text>' +
+        '<text x="' + (x + barW / 2) + '" y="' + (h - 8) + '" text-anchor="middle" font-size="10" fill="#475569">' + esc(it.label) + '</text>';
+    }).join("");
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="' + h + '" role="img" aria-label="答题统计柱状图" style="display:block;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin:8px 0;">' +
+      '<line x1="' + padL + '" y1="' + (padT + chartH) + '" x2="' + (w - 8) + '" y2="' + (padT + chartH) + '" stroke="#cbd5e1" stroke-width="1"/>' +
+      '<text x="4" y="' + (padT + 4) + '" font-size="9" fill="#94a3b8">100%</text>' +
+      '<text x="10" y="' + (padT + chartH) + '" font-size="9" fill="#94a3b8">0%</text>' +
+      bars +
+    '</svg>';
+  }
+
+  /* ---------------- [拓展 3] 课堂历史归档本地索引与查询 ---------------- */
+  var ARCHIVE_HISTORY_KEY = "cf_archive_history_v2";
+  function loadArchiveHistory(){
+    try {
+      if(typeof localStorage === "undefined") return [];
+      var raw = localStorage.getItem(ARCHIVE_HISTORY_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch(e){ return []; }
+  }
+  function saveArchiveHistory(bundle){
+    if(!bundle || !bundle.summary) return loadArchiveHistory();
+    var list = loadArchiveHistory().filter(function(x){ return x.baseDir !== bundle.baseDir; });
+    list.unshift({
+      baseDir: bundle.baseDir,
+      summary: bundle.summary,
+      files: bundle.files || []
+    });
+    if(list.length > 20) list = list.slice(0, 20);
+    try {
+      if(typeof localStorage !== "undefined") localStorage.setItem(ARCHIVE_HISTORY_KEY, JSON.stringify(list));
+    } catch(e){}
+    return list;
+  }
+  function searchArchiveHistory(keyword, sourceList){
+    var list = Array.isArray(sourceList) ? sourceList : loadArchiveHistory();
+    var kw = trim(keyword).toLowerCase();
+    if(!kw) return list;
+    return list.filter(function(item){
+      var s = item.summary || {};
+      var hay = [item.baseDir, s.room, s.date, s.course].join(" ").toLowerCase();
+      return hay.indexOf(kw) >= 0;
+    });
   }
 
   /* ---------------- 本地目录写入（保留 v1.0 能力） ---------------- */
@@ -905,20 +1053,25 @@
         updateSyncBanner();
       }
       else if(a === "livePublish"){
-        var stem = byId("cfQStem"), opts = byId("cfQOpts"), ans = byId("cfQAnswer");
+        var stem = byId("cfQStem"), opts = byId("cfQOpts"), ans = byId("cfQAnswer"), durEl = byId("cfQDuration");
         if(!stem || !stem.value.trim()){ toast("请输入题干", "warn"); return; }
         var list = opts.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
         if(list.length < 2){ toast("至少填写两个选项", "warn"); return; }
         var ansIdx = parseInt(ans.value, 10) || 0;
-        cloud().publishQuestion({stem:stem.value, options:list, answer_index:ansIdx}).then(function(rows){
+        var durSec = durEl ? (parseInt(durEl.value, 10) || 0) : 0;
+        cloud().publishQuestion({stem:stem.value, options:list, answer_index:ansIdx, duration_sec:durSec}).then(function(rows){
           var qid = rows && rows[0] && rows[0].id;
+          var deadlineAt = (rows && rows[0] && rows[0].deadline_at) || (durSec > 0 ? new Date(Date.now() + durSec * 1000).toISOString() : null);
           if(qid){
-            state.questionMeta[String(qid)] = {answer_index: ansIdx, stem: stem.value.trim(), options: list};
+            state.questionMeta[String(qid)] = {answer_index: ansIdx, stem: stem.value.trim(), options: list, duration_sec: durSec, deadline_at: deadlineAt};
             saveQMeta();
           }
-          toast("题目已发布给学生端"); stem.value = ""; opts.value = ""; refreshTeacherList();
+          toast(durSec > 0 ? ("限时题目（" + durSec + " 秒）已发布") : "题目已发布给学生端");
+          stem.value = ""; opts.value = ""; refreshTeacherList();
         }).catch(function(err){ toast(err.message, "warn"); });
       }
+      else if(a === "liveDashboard") openDashboard();
+      else if(a === "liveHistory") openArchiveHistory();
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "rollCall") openRollCallModal();
@@ -1484,10 +1637,13 @@
       '<label class="cf-field"><span>题干</span><textarea id="cfQStem" rows="2" maxlength="500" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label>' +
       '<label class="cf-field"><span>选项（每行一个，A/B/C/D）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
       '<label class="cf-field"><span>正确答案</span><select id="cfQAnswer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label>' +
+      '<label class="cf-field"><span>限时答题（超时自动锁题）</span><select id="cfQDuration"><option value="0">不限时</option><option value="30">30 秒</option><option value="60" selected>60 秒</option><option value="120">120 秒</option><option value="180">180 秒</option></select></label>' +
       '<button type="button" class="cf-btn" data-cf-modal="livePublish">发布题目</button>' +
       '<h4 class="cf-h4">弹幕管理</h4><div id="cfLiveDmList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>' +
       '<h4 class="cf-h4">已发布题目</h4><div id="cfLiveQuestionList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>';
     var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="liveDashboard">学情驾驶舱</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="liveHistory">历史查询</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="save">归档课堂数据</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("课堂互动 · 教师端", body, foot);
@@ -1532,6 +1688,9 @@
                 k + (isAns ? " ✓" : "") + " <b>" + stats.counts[i] + "</b> 人（" + stats.ratios[i] + "%）</span>";
             }).join("") +
           '</div>' +
+          renderAccuracyBarSvg(["A", "B", "C", "D"].map(function(k, i){
+            return {label: k + (stats.correctIndex === i ? "✓" : ""), value: stats.ratios[i], color: stats.correctIndex === i ? "#059669" : "#3b82f6"};
+          })) +
           '<div class="cf-ok" style="margin:10px 0;"><b>智能学情提示：</b>' + esc(stats.insight) + '</div>' +
           '<div class="cf-live-list">' + stats.dedupRows.slice(-30).map(function(r){
             var tag = stats.correctIndex === null ? "" : (r.choice === stats.correctIndex ? " ✓" : " ✕");
@@ -1550,6 +1709,79 @@
         });
       }
     }).catch(function(err){ toast(err.message, "warn"); });
+  }
+
+  /* ---------------- [拓展 2 UI] 教师端学情数据分析驾驶舱 ---------------- */
+  function openDashboard(){
+    cloud().fetchQuestions(0).then(function(qRows){
+      var qs = qRows || [];
+      return Promise.all(qs.map(function(q){
+        return cloud().fetchAnswers(q.id).then(function(aRows){ return {qid: String(q.id), rows: aRows || []}; });
+      })).then(function(pairs){
+        var map = {};
+        pairs.forEach(function(p){ map[p.qid] = p.rows; });
+        var m = computeDashboardMetrics(state.roster, qs, map, state.questionMeta);
+        var svg = renderAccuracyBarSvg(m.perQuestion.filter(function(x){ return x.accuracy !== null; }).map(function(x){
+          return {label: x.label, value: x.accuracy};
+        }));
+        var body =
+          '<div class="cf-stats" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px;">' +
+            '<span class="cf-stat">应到 / 实到：<b>' + m.totalStudents + ' / ' + m.presentCount + '</b>（出勤率 ' + m.attendanceRate + '%）</span>' +
+            '<span class="cf-stat">答题参与：<b>' + m.participantCount + '</b> 人（参与率 ' + m.participationRate + '%）</span>' +
+            '<span class="cf-stat">已发布题目：<b>' + m.questionCount + '</b> 道</span>' +
+            '<span class="cf-stat">平均正确率：<b>' + (m.avgAccuracy !== null ? (m.avgAccuracy + "%") : "暂无") + '</b></span>' +
+          '</div>' +
+          '<h4 class="cf-h4">各题正确率分布（零依赖本地 SVG 图表）</h4>' + svg +
+          '<div class="cf-ok" style="margin:10px 0;"><b>综合学情诊断：</b>' + esc(m.teachingAdvice) + '</div>' +
+          '<div class="cf-live-list">' + (m.perQuestion.length ? m.perQuestion.map(function(it){
+            return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(it.label) + '</span><span class="cf-dm-text">' +
+              esc(it.stem.slice(0, 32)) + ' · ' + it.total + '人 · ' + (it.accuracy !== null ? (it.accuracy + "%") : "未评分") + '</span></div>';
+          }).join("") : '<div class="cf-empty">尚未发布随堂题目</div>') + '</div>';
+        var foot =
+          '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
+          '<button type="button" class="cf-btn" data-cf-modal="save">一键归档本节数据</button>';
+        openModal("教师端学情驾驶舱", body, foot);
+      });
+    }).catch(function(err){ toast(err.message, "warn"); });
+  }
+
+  /* ---------------- [拓展 3 UI] 课堂历史归档查询面板 ---------------- */
+  function openArchiveHistory(keyword){
+    var kw = trim(keyword || "");
+    var items = searchArchiveHistory(kw);
+    var listHtml = items.length ? items.map(function(it, idx){
+      var s = it.summary || {};
+      var c = s.counts || {};
+      return '<div class="cf-q-row"><b>' + esc(it.baseDir) + '</b>' +
+        '<span class="cf-sub">课堂 ' + esc(s.room || "-") + ' · 日期 ' + esc(s.date || "-") +
+        ' · 学生 ' + (c.students || 0) + ' / 弹幕 ' + (c.danmaku || 0) + ' / 题目 ' + (c.questions || 0) + ' / 答卷 ' + (c.answers || 0) + '</span>' +
+        '<button type="button" class="cf-btn ghost" data-hist-dl="' + idx + '">导出摘要 JSON</button></div>';
+    }).join("") : '<div class="cf-empty">暂无匹配的本地归档记录（点击“归档课堂数据”后将自动记录在此）。</div>';
+    var body =
+      '<label class="cf-field"><span>按课堂号或日期检索历史记录</span><input id="cfHistSearch" type="text" value="' + esc(kw) + '" placeholder="输入课堂号或 YYYY-MM-DD 回车检索"></label>' +
+      '<div id="cfHistList" class="cf-live-list">' + listHtml + '</div>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("课堂历史归档查询", body, foot);
+    var inp = byId("cfHistSearch");
+    if(inp){
+      inp.addEventListener("keydown", function(e){
+        if(e.key === "Enter"){ e.preventDefault(); openArchiveHistory(inp.value); }
+      });
+    }
+    var mb = state.modal && state.modal.querySelector(".cf-modal-body");
+    if(mb){
+      mb.addEventListener("click", function(e){
+        var b = e.target.closest ? e.target.closest("[data-hist-dl]") : null;
+        if(!b) return;
+        var item = items[parseInt(b.getAttribute("data-hist-dl"), 10)];
+        if(item){
+          downloadText((item.summary && item.summary.room ? item.summary.room : "classroom") + "-summary.json", JSON.stringify(item.summary, null, 2), "application/json;charset=utf-8");
+          toast("已导出历史课堂摘要 JSON");
+        }
+      });
+    }
   }
 
   function openStudentPanel(id){
@@ -1578,15 +1810,42 @@
     if(!box) return;
     if(state.live.currentQ === q.id) return;
     state.live.currentQ = q.id;
-    var opts = parseOptions(q.options);
+    if(state.live.qCountdownTimer){ clearInterval(state.live.qCountdownTimer); state.live.qCountdownTimer = null; }
+    var meta = state.questionMeta[String(q.id)] || {};
+    var qMerged = {
+      id: q.id,
+      stem: q.stem,
+      options: q.options,
+      created_at: q.created_at,
+      duration_sec: q.duration_sec || meta.duration_sec || 0,
+      deadline_at: q.deadline_at || meta.deadline_at || null
+    };
+    var opts = parseOptions(qMerged.options);
     var already = state.answeredQids[String(q.id)];
+    var tState = getQuestionTimerState(qMerged);
+    var lockedInit = already !== undefined || tState.expired;
     box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + esc(q.stem) + "</div>" +
+      (tState.limited ? '<p class="cf-sub" id="cfQTimer" style="color:#b45309;font-weight:600;">' + (tState.expired ? "⏱ 本题已超时截止，禁止提交" : ("⏱ 限时答题剩余：" + tState.remainingSec + " 秒")) + '</p>' : "") +
       opts.map(function(o, i){
-        var disabled = already !== undefined ? " disabled" : "";
+        var disabled = lockedInit ? " disabled" : "";
         var pickedCls = already === i ? " picked" : "";
         return '<button type="button" class="cf-q-opt' + pickedCls + '" data-answer="' + q.id + ":" + i + '"' + disabled + '>' + "ABCD"[i] + ". " + esc(o) + "</button>";
       }).join("") +
       (already !== undefined ? '<p class="cf-sub">✓ 你已完成本题作答（已防重复提交）</p>' : "");
+    if(tState.limited && !tState.expired && already === undefined){
+      state.live.qCountdownTimer = setInterval(function(){
+        var cur = getQuestionTimerState(qMerged);
+        var el = byId("cfQTimer");
+        if(cur.expired){
+          clearInterval(state.live.qCountdownTimer);
+          state.live.qCountdownTimer = null;
+          if(el) el.textContent = "⏱ 本题已超时截止，已自动锁题";
+          Array.prototype.forEach.call(box.querySelectorAll(".cf-q-opt"), function(x){ x.disabled = true; });
+        }else if(el){
+          el.textContent = "⏱ 限时答题剩余：" + cur.remainingSec + " 秒";
+        }
+      }, 1000);
+    }
     var mb = state.modal && state.modal.querySelector(".cf-modal-body");
     if(!mb) return;
     mb.onclick = function(e){
@@ -1597,8 +1856,14 @@
       if(state.answeredQids[qidStr] !== undefined){
         toast("本题已提交，禁止重复作答", "warn"); return;
       }
+      if(getQuestionTimerState(qMerged).expired){
+        toast("本题已超时截止，无法提交", "warn");
+        Array.prototype.forEach.call(box.querySelectorAll(".cf-q-opt"), function(x){ x.disabled = true; });
+        return;
+      }
       cloud().submitAnswer(qidStr, ansIdx).then(function(){
         state.answeredQids[qidStr] = ansIdx;
+        if(state.live.qCountdownTimer){ clearInterval(state.live.qCountdownTimer); state.live.qCountdownTimer = null; }
         toast("已提交答案 " + "ABCD"[ansIdx]);
         Array.prototype.forEach.call(box.querySelectorAll(".cf-q-opt"), function(x){
           x.classList.remove("picked");
@@ -1716,6 +1981,12 @@
     buildStatsCsv: buildStatsCsv,
     seededRollCall: seededRollCall,
     buildArchiveBundle: buildArchiveBundle,
+    getQuestionTimerState: getQuestionTimerState,
+    computeDashboardMetrics: computeDashboardMetrics,
+    renderAccuracyBarSvg: renderAccuracyBarSvg,
+    saveArchiveHistory: saveArchiveHistory,
+    loadArchiveHistory: loadArchiveHistory,
+    searchArchiveHistory: searchArchiveHistory,
     rosterJson: rosterJson,
     getRoster: function(){ return state.roster; }
   };
