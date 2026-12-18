@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ClassFlow v2.2 · 智能课堂互动与学情工作台（2541403006-俞楷锋）</title>
+  <title>ClassFlow v2.3 · 智能课堂互动与学情工作台（2541403006-俞楷锋）</title>
   <style>
     :root {
       --bg: #f6f8fb;
@@ -547,7 +547,7 @@
     <div class="topbar-inner">
       <div class="brand">
         <span class="brand-mark">CF</span>
-        <span>ClassFlow v2.2 工作台</span>
+        <span>ClassFlow v2.3 工作台</span>
         <span class="status-pill"><span class="status-dot"></span>本地 Mock 沙盒已就绪</span>
       </div>
       <div class="topbar-actions">
@@ -652,9 +652,28 @@
         <h3>课堂历史归档检索</h3>
         <p>按课堂号或日期快速检索已归档的历史课堂，随时回看互动统计摘要并重新导出 JSON。</p>
       </button>
+
+      <button type="button" class="action-card" data-launch="practice">
+        <div class="card-top">
+          <span class="card-icon">练</span>
+          <span class="card-arrow">开始刷题 →</span>
+        </div>
+        <h3>ISAD 教材真题练习（100 题）</h3>
+        <p>直连 DSDH-ar/ISAD 课程题库与九章在线教材，支持分类刷题、错题本、官方解析与一键推送课堂测验。</p>
+      </button>
+
+      <button type="button" class="action-card" data-launch="game">
+        <div class="card-top">
+          <span class="card-icon">游</span>
+          <span class="card-arrow">开启游戏 →</span>
+        </div>
+        <h3>课堂破冰小游戏</h3>
+        <p>内置「真心话大冒险（联动花名册防重抽）」与「30 秒 ISAD 真题快问快答连击挑战」，轻松活跃课堂。</p>
+      </button>
     </section>
   </main>
 
+  <script src="isad-textbook-bank.js"></script>
   <script src="classflow-cloud.js"></script>
   <script src="classflow.js"></script>
   <script>
@@ -717,6 +736,8 @@
         else if(target === "pulse") window.ClassFlow.openPulsePanel();
         else if(target === "upload") window.ClassFlow.openUpload();
         else if(target === "history") window.ClassFlow.openArchiveHistory();
+        else if(target === "practice") window.ClassFlow.openPractice();
+        else if(target === "game") window.ClassFlow.openGamePanel();
         setTimeout(refreshKpis, 200);
       });
 

@@ -792,6 +792,127 @@
     return lines.join("\r\n");
   }
 
+  /* ---------------- [拓展 6] 课堂破冰小游戏（真心话大冒险 + 快问快答） ---------------- */
+  var GAME_TRUTH_POOL = [
+    "做这门课或小组项目时，最让你崩溃或反转的一个瞬间是什么？",
+    "如果可以把大学某一项繁琐流程改造成智能体，你最想改造什么？",
+    "选这门课之前，你对「信息系统分析与设计」的第一印象是什么？",
+    "用三个关键词形容你心目中理想的期末上机作品。",
+    "如果现在让你给全班推荐一个你离不开的效率工具，你会选哪一个？",
+    "小组分工时，你最擅长（或最怕承担）的角色是产品、开发、文档还是答辩？",
+    "你用 AI 辅助写代码或写文档时，遇到过最离谱的一次“一本正经胡说八道”是什么？",
+    "如果给你一节自由发挥的实验课，你最想在课堂上做一个什么好玩的小程序？",
+    "回想这学期，哪一个知识点曾让你一头雾水、后来突然顿悟？",
+    "假如明天就要上台 3 分钟答辩，你最有把握亮出来的王牌功能是什么？",
+    "如果让你给 ClassFlow 提一条最想吐槽或最想加的脑洞需求，是什么？",
+    "你平时更喜欢早八清醒写代码，还是深夜灵感爆发赶进度？"
+  ];
+  var GAME_DARE_POOL = [
+    "【大冒险】用 15 秒向全班安利一个你手机里最常用的学习/效率 App！",
+    "【大冒险】用一句完全不带专业术语的大白话，向大家解释什么是「需求分析」。",
+    "【大冒险】现场发一条最有创意的课堂弹幕，让大家猜是不是你发的！",
+    "【大冒险】站在座位上，用 10 秒快速说出 3 个信息系统或智能体关键词（如 ER图、RAG、API）。",
+    "【大冒险】邀请你左手边或前排的一位同学，两人合作 15 秒总结今天讲的一个核心概念。",
+    "【大冒险】模仿产品经理向“甲方老师”用一句话推销你最喜欢的一个软件功能。",
+    "【大冒险】在 20 秒内打开练习题库随机答 1 道 ISAD 真题，答对全班鼓掌！",
+    "【大冒险】用一句话给正在赶期末项目的全班同学送上最接地气的打气祝福。",
+    "【大冒险】比划一个动作或表情，让大家猜一个软件工程词汇（如“死循环”“需求变更”“404”）。",
+    "【大冒险】用“先夸后提建议”的三明治法则，给当前演示的系统提一条改进想法。"
+  ];
+  var gameState = {
+    usedTruth: {},
+    usedDare: {},
+    customTruth: [],
+    customDare: [],
+    history: [],
+    blitzTimer: null
+  };
+
+  function addCustomGameCard(kind, text){
+    var clean = trim(text).slice(0, 120);
+    if(!clean) return false;
+    if(kind === "dare") gameState.customDare.push(clean);
+    else gameState.customTruth.push(clean);
+    return true;
+  }
+
+  function drawGameCard(mode, linkRoster, rosterObj){
+    var kind = mode;
+    if(kind !== "truth" && kind !== "dare"){
+      kind = Math.random() < 0.5 ? "truth" : "dare";
+    }
+    var pool = (kind === "truth" ? GAME_TRUTH_POOL.concat(gameState.customTruth) : GAME_DARE_POOL.concat(gameState.customDare));
+    var used = kind === "truth" ? gameState.usedTruth : gameState.usedDare;
+    var avail = pool.filter(function(x){ return !used[x]; });
+    if(!avail.length){
+      if(kind === "truth") gameState.usedTruth = {};
+      else gameState.usedDare = {};
+      used = kind === "truth" ? gameState.usedTruth : gameState.usedDare;
+      avail = pool.slice();
+    }
+    var pickedText = avail[Math.floor(Math.random() * avail.length)];
+    used[pickedText] = true;
+
+    var student = null;
+    if(linkRoster){
+      var list = (rosterObj && rosterObj.学生) ? rosterObj.学生 : (state.roster && state.roster.学生 ? state.roster.学生 : []);
+      var eligible = list.filter(function(s){
+        var st = trim(s.状态 || "在勤");
+        return st !== "缺勤" && st !== "请假";
+      });
+      if(eligible.length){
+        student = eligible[Math.floor(Math.random() * eligible.length)];
+      }
+    }
+    var rec = {
+      kind: kind,
+      label: kind === "truth" ? "真心话" : "大冒险",
+      text: pickedText,
+      student: student ? (student.姓名 + (student.学号 ? ("（" + maskStudentId(student.学号) + "）") : "")) : null,
+      at: new Date().toISOString()
+    };
+    gameState.history.unshift(rec);
+    if(gameState.history.length > 20) gameState.history = gameState.history.slice(0, 20);
+    return rec;
+  }
+
+  function getTextbookBank(){
+    if(typeof window !== "undefined" && window.ISAD_TEXTBOOK_BANK) return window.ISAD_TEXTBOOK_BANK;
+    if(typeof globalThis !== "undefined" && globalThis.ISAD_TEXTBOOK_BANK) return globalThis.ISAD_TEXTBOOK_BANK;
+    return {
+      source: "https://github.com/DSDH-ar/ISAD",
+      chapters: [
+        {code: "ch01", title: "第 01 章 · 信息系统与智能体概述", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch01.html"},
+        {code: "ch02", title: "第 02 章 · 规划与可行性", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch02.html"},
+        {code: "ch03", title: "第 03 章 · 需求分析", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch03.html"},
+        {code: "ch04", title: "第 04 章 · 总体设计与架构", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch04.html"},
+        {code: "ch05", title: "第 05 章 · 知识库与提示词", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch05.html"},
+        {code: "ch06", title: "第 06 章 · 记忆与多模态", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch06.html"},
+        {code: "ch07", title: "第 07 章 · 工作流与多智能体", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch07.html"},
+        {code: "ch08", title: "第 08 章 · 低代码与 AI 编程", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch08.html"},
+        {code: "ch09", title: "第 09 章 · 实施测试与项目管理", url: "https://dsdh-ar.github.io/ISAD/html%E6%95%99%E6%9D%90/ch09.html"}
+      ],
+      questions: []
+    };
+  }
+
+  var PRACTICE_PROG_KEY = "cf_isad_practice_prog_v2";
+  function loadPracticeProg(){
+    try {
+      if(typeof localStorage !== "undefined"){
+        var raw = localStorage.getItem(PRACTICE_PROG_KEY);
+        if(raw) return JSON.parse(raw);
+      }
+    } catch(e){}
+    return {answered: {}, wrongIds: []};
+  }
+  function savePracticeProg(p){
+    try {
+      if(typeof localStorage !== "undefined") localStorage.setItem(PRACTICE_PROG_KEY, JSON.stringify(p));
+    } catch(e){}
+    return p;
+  }
+
   /* ---------------- 本地目录写入（保留 v1.0 能力） ---------------- */
   function openDb(){
     return new Promise(function(resolve, reject){
@@ -1058,7 +1179,7 @@
         '<button type="button" class="cf-tool" data-cf="live"><span class="cf-ico">互</span><span>互动</span></button>' +
         '<button type="button" class="cf-tool" data-cf="pulse"><span class="cf-ico">脉</span><span>脉搏</span></button>' +
         '<button type="button" class="cf-tool" data-cf="danmaku" aria-pressed="false"><span class="cf-ico">弹</span><span>弹幕</span></button>' +
-        '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button><button type="button" class="cf-tool" data-cf="game"><span class="cf-ico">游</span><span>游戏</span></button>' +
         '<button type="button" class="cf-tool" data-cf="export" title="归档过程化课堂数据到 GitHub"><span class="cf-ico">云</span><span>入仓</span></button>' +
       '</div>' +
       '<button type="button" class="cf-toggle" id="cfToggle" aria-expanded="false" aria-controls="cfTools" aria-label="展开 ClassFlow 课堂工具">' +
@@ -1092,6 +1213,7 @@
       else if(action === "pulse") openPulsePanel();
       else if(action === "danmaku") toggleDanmaku(btn);
       else if(action === "practice") openPractice();
+      else if(action === "game") openGamePanel();
       else if(action === "export") openUploadModal();
     });
   }
@@ -2209,24 +2331,294 @@
     });
   }
 
-  /* ---------------- 练习入口（保留 v1.0 能力） ---------------- */
-  function openPractice(){
-    var titles = [
-      "信息系统与智能体概述", "规划与可行性", "需求分析", "总体设计与架构",
-      "知识库与提示词", "记忆与多模态", "工作流与多智能体", "低代码与 AI 编程", "实施测试与项目管理"
-    ];
-    var cards = titles.map(function(t, i){
-      var n = i + 1 < 10 ? "0" + (i + 1) : String(i + 1);
-      return '<a class="cf-practice-card" href="' + baseHref() + 'ch' + n + '.html"><b>第 ' + n + " 章</b>" + esc(t) + "</a>";
-    }).join("");
-    var body =
-      '<p class="cf-sub">九章练习与实验入口均来自教材现有页面，点击即可打开。</p>' +
-      '<div class="cf-practice-grid">' + cards +
-        '<a class="cf-practice-card" href="' + baseHref() + 'lab-redesign.html"><b>实验体系</b>抗 AI 代做四机制</a>' +
-        '<a class="cf-practice-card" href="' + baseHref() + 'project-packs.html"><b>场景项目包</b>三套贯穿式项目</a>' +
-        '<a class="cf-practice-card" href="' + baseHref() + '课程实验环境.html"><b>实验环境</b>平台与工具说明</a>' +
-      "</div>";
-    openModal("练习入口", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+  /* ---------------- [升级] 教材真题练习中心（直连 DSDH-ar/ISAD 题库与九章教材） ---------------- */
+  function openPractice(opts){
+    var cfg = opts || {};
+    var tab = cfg.tab || "quiz";
+    var filter = cfg.filter || "all";
+    var bank = getTextbookBank();
+    var allQs = bank.questions || [];
+    var prog = loadPracticeProg();
+    var wrongSet = {};
+    (prog.wrongIds || []).forEach(function(id){ wrongSet[id] = true; });
+
+    var filtered = allQs.filter(function(q){
+      if(filter === "isad") return q.category === "信息系统分析与设计";
+      if(filter === "agent") return q.category === "智能体专题";
+      if(filter === "wrong") return !!wrongSet[q.id];
+      return true;
+    });
+    var idx = typeof cfg.index === "number" ? cfg.index : 0;
+    if(idx < 0 || idx >= filtered.length) idx = 0;
+    var curQ = filtered[idx] || null;
+
+    var doneCount = Object.keys(prog.answered || {}).length;
+    var rightCount = Object.keys(prog.answered || {}).filter(function(k){ return prog.answered[k] === true; }).length;
+    var acc = doneCount ? Math.round(rightCount * 100 / doneCount) : 0;
+
+    var tabBar =
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+        '<button type="button" class="cf-btn' + (tab === "quiz" ? "" : " ghost") + '" data-prac-tab="quiz">📝 教材真题刷题（' + allQs.length + ' 题）</button>' +
+        '<button type="button" class="cf-btn' + (tab === "chapters" ? "" : " ghost") + '" data-prac-tab="chapters">📚 ISAD 在线教材章节直达</button>' +
+      '</div>';
+
+    var body = tabBar;
+    if(tab === "chapters"){
+      var cards = (bank.chapters || []).map(function(c){
+        return '<a class="cf-dm-row" style="text-decoration:none;color:inherit;justify-content:space-between;" href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' +
+          '<span><b>' + esc(c.title) + '</b></span><span class="cf-badge">打开在线教材 ↗</span></a>';
+      }).join("");
+      body +=
+        '<p class="cf-sub">直接对接官方仓库 <code>https://github.com/DSDH-ar/ISAD</code> 在线教材与实验体系页面。</p>' +
+        '<div class="cf-live-list" style="max-height:360px;">' + cards + '</div>';
+    }else{
+      var filterBar =
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">' +
+          '<button type="button" class="cf-btn' + (filter === "all" ? "" : " ghost") + '" data-prac-filter="all">全部(' + allQs.length + ')</button>' +
+          '<button type="button" class="cf-btn' + (filter === "isad" ? "" : " ghost") + '" data-prac-filter="isad">信息系统(70)</button>' +
+          '<button type="button" class="cf-btn' + (filter === "agent" ? "" : " ghost") + '" data-prac-filter="agent">智能体(30)</button>' +
+          '<button type="button" class="cf-btn' + (filter === "wrong" ? "" : " ghost") + '" data-prac-filter="wrong">错题本(' + (prog.wrongIds || []).length + ')</button>' +
+        '</div>' +
+        '<div class="cf-stats">' +
+          '<span class="cf-stat">来源：<b>DSDH-ar/ISAD 课程题库</b></span>' +
+          '<span class="cf-stat">已刷 <b>' + doneCount + '</b> / ' + allQs.length + '</span>' +
+          '<span class="cf-stat">正确率 <b>' + acc + '%</b></span>' +
+        '</div>';
+
+      if(!curQ){
+        body += filterBar + '<div class="cf-empty">' + (filter === "wrong" ? "错题本目前为空，太棒了！请切换其他分类继续刷题。" : "题库未加载，请确保已引入 isad-textbook-bank.js。") + '</div>';
+      }else{
+        var picked = typeof cfg.picked === "number" ? cfg.picked : null;
+        var optsHtml = curQ.options.map(function(o, i){
+          var cls = "cf-q-opt";
+          var extra = "";
+          if(picked !== null){
+            if(i === curQ.answer) extra = ' style="border-color:#059669;background:rgba(5,150,105,0.12);font-weight:600;"';
+            else if(i === picked && picked !== curQ.answer) extra = ' style="border-color:#dc2626;background:rgba(220,38,38,0.10);"';
+          }
+          return '<button type="button" class="' + cls + '" data-prac-opt="' + i + '"' + extra + '>' + "ABCD"[i] + ". " + esc(o) + "</button>";
+        }).join("");
+        var feedbackHtml = "";
+        if(picked !== null){
+          var isRight = picked === curQ.answer;
+          feedbackHtml = '<div class="cf-ok" style="margin:10px 0;' + (isRight ? "" : "background:#fef2f2;border-color:#fecaca;color:#991b1b;") + '">' +
+            '<b>' + (isRight ? "✓ 回答正确！" : ("✕ 回答错误，正确答案是 " + "ABCD"[curQ.answer] + "。")) + '</b> ' +
+            esc(curQ.explain || "") + '</div>';
+        }
+        body += filterBar +
+          '<div class="cf-q-row" style="flex-direction:column;align-items:stretch;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span class="cf-badge">' + esc(curQ.category) + '</span>' +
+              '<span class="cf-sub">第 ' + (idx + 1) + ' / ' + filtered.length + ' 题（题库编号 #' + curQ.id + '）</span>' +
+            '</div>' +
+            '<div style="font-size:15px;font-weight:700;margin:6px 0;">' + esc(curQ.stem) + '</div>' +
+            optsHtml +
+            feedbackHtml +
+          '</div>';
+      }
+    }
+
+    var foot =
+      (tab === "quiz" && curQ ? (
+        '<button type="button" class="cf-btn ghost" id="cfPracPrev">上一题</button>' +
+        '<button type="button" class="cf-btn ghost" id="cfPracRand">🎲 随机一题</button>' +
+        '<button type="button" class="cf-btn" id="cfPracNext">下一题</button>' +
+        '<button type="button" class="cf-btn ghost" id="cfPracPush">📤 推送到课堂测验</button>'
+      ) : "") +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+
+    openModal("教材真题练习中心 · DSDH-ar/ISAD", body, foot);
+    var mb = state.modal && state.modal.querySelector(".cf-modal-body");
+    if(mb){
+      mb.addEventListener("click", function(e){
+        var tBtn = e.target.closest ? e.target.closest("[data-prac-tab]") : null;
+        if(tBtn){ openPractice({tab: tBtn.getAttribute("data-prac-tab"), filter: filter, index: idx}); return; }
+        var fBtn = e.target.closest ? e.target.closest("[data-prac-filter]") : null;
+        if(fBtn){ openPractice({tab: "quiz", filter: fBtn.getAttribute("data-prac-filter"), index: 0}); return; }
+        var oBtn = e.target.closest ? e.target.closest("[data-prac-opt]") : null;
+        if(oBtn && curQ){
+          var ch = parseInt(oBtn.getAttribute("data-prac-opt"), 10);
+          var ok = ch === curQ.answer;
+          prog.answered[String(curQ.id)] = ok;
+          prog.wrongIds = (prog.wrongIds || []).filter(function(x){ return x !== curQ.id; });
+          if(!ok) prog.wrongIds.push(curQ.id);
+          savePracticeProg(prog);
+          openPractice({tab: "quiz", filter: filter, index: idx, picked: ch});
+        }
+      });
+    }
+    var prevBtn = byId("cfPracPrev");
+    if(prevBtn) prevBtn.addEventListener("click", function(){ openPractice({tab: "quiz", filter: filter, index: (idx - 1 + filtered.length) % filtered.length}); });
+    var nextBtn = byId("cfPracNext");
+    if(nextBtn) nextBtn.addEventListener("click", function(){ openPractice({tab: "quiz", filter: filter, index: (idx + 1) % filtered.length}); });
+    var randBtn = byId("cfPracRand");
+    if(randBtn) randBtn.addEventListener("click", function(){ openPractice({tab: "quiz", filter: filter, index: Math.floor(Math.random() * filtered.length)}); });
+    var pushBtn = byId("cfPracPush");
+    if(pushBtn && curQ){
+      pushBtn.addEventListener("click", function(){
+        var id = liveIdentity();
+        if(!id || id.role !== "teacher"){
+          toast("请先以教师身份进入课堂（或点「一键载入演示课堂」）再推送题目", "warn");
+          return;
+        }
+        cloud().publishQuestion({
+          stem: "[教材真题 #" + curQ.id + "] " + curQ.stem,
+          options: curQ.options,
+          answer_index: curQ.answer,
+          duration_sec: 60
+        }).then(function(rows){
+          var qid = rows && rows[0] && rows[0].id;
+          if(qid){
+            state.questionMeta[String(qid)] = {answer_index: curQ.answer, stem: curQ.stem, options: curQ.options, duration_sec: 60, deadline_at: rows[0].deadline_at};
+            saveQMeta();
+          }
+          toast("已将教材真题 #" + curQ.id + " 推送到课堂（限时 60 秒）");
+        }).catch(function(err){ toast(err.message, "warn"); });
+      });
+    }
+  }
+
+  /* ---------------- [拓展 6 UI] 课堂破冰小游戏（真心话大冒险 + 30秒真题快问快答） ---------------- */
+  function openGamePanel(opts){
+    if(gameState.blitzTimer){ clearInterval(gameState.blitzTimer); gameState.blitzTimer = null; }
+    var cfg = opts || {};
+    var tab = cfg.tab || "tod";
+    var linkRoster = cfg.linkRoster !== false;
+    var lastCard = cfg.card || null;
+
+    var tabBar =
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+        '<button type="button" class="cf-btn' + (tab === "tod" ? "" : " ghost") + '" data-game-tab="tod">🎲 真心话大冒险</button>' +
+        '<button type="button" class="cf-btn' + (tab === "blitz" ? "" : " ghost") + '" data-game-tab="blitz">⚡ 30秒真题快问快答</button>' +
+      '</div>';
+
+    var body = tabBar;
+    if(tab === "tod"){
+      var cardHtml = lastCard ? (
+        '<div style="padding:18px;border-radius:14px;border:2px solid ' + (lastCard.kind === "truth" ? "#2563eb" : "#d97706") + ';background:' + (lastCard.kind === "truth" ? "rgba(37,99,235,0.08)" : "rgba(217,119,6,0.10)") + ';margin:10px 0;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+            '<span class="cf-badge' + (lastCard.kind === "dare" ? " teacher" : "") + '">' + esc(lastCard.label) + '</span>' +
+            (lastCard.student ? '<span class="cf-badge">🎯 幸运同学：' + esc(lastCard.student) + '</span>' : '<span class="cf-sub">未联动名单</span>') +
+          '</div>' +
+          '<div style="font-size:17px;font-weight:700;line-height:1.5;">' + esc(lastCard.text) + '</div>' +
+        '</div>'
+      ) : '<div class="cf-empty" style="padding:24px;">点击下方按钮抽取「真心话」「大冒险」或「随机盲盒」，活跃课堂气氛！</div>';
+
+      body +=
+        '<label class="cf-check"><input type="checkbox" id="cfGameLinkRoster"' + (linkRoster ? " checked" : "") + '> 联动班级名单随机抽人（自动跳过请假/缺勤）</label>' +
+        cardHtml +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">' +
+          '<button type="button" class="cf-btn" data-game-draw="truth">💬 抽真心话</button>' +
+          '<button type="button" class="cf-btn" style="background:linear-gradient(135deg,#d97706,#ea580c);" data-game-draw="dare">🔥 抽大冒险</button>' +
+          '<button type="button" class="cf-btn ghost" data-game-draw="random">🎁 随机盲盒</button>' +
+        '</div>' +
+        '<h4 class="cf-h4">自定义添加班级专属卡片</h4>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;">' +
+          '<select id="cfGameCustomKind" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;min-height:42px;"><option value="truth">真心话</option><option value="dare">大冒险</option></select>' +
+          '<input id="cfGameCustomText" type="text" maxlength="120" placeholder="输入自定义趣味问题或小挑战…" style="flex:1;min-width:180px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;min-height:42px;">' +
+          '<button type="button" class="cf-btn ghost" id="cfGameAddCard">添加卡片</button>' +
+        '</div>' +
+        '<h4 class="cf-h4">本轮抽取记录（已防重复抽取）</h4>' +
+        '<div class="cf-live-list">' + (gameState.history.length ? gameState.history.slice(0, 6).map(function(h){
+          return '<div class="cf-dm-row"><span class="cf-badge' + (h.kind === "dare" ? " teacher" : "") + '">' + esc(h.label) + '</span>' +
+            (h.student ? '<span class="cf-dm-nick">' + esc(h.student) + '</span>' : "") +
+            '<span class="cf-dm-text">' + esc(h.text) + '</span></div>';
+        }).join("") : '<div class="cf-empty">暂无抽取记录</div>') + '</div>';
+    }else{
+      var bank = getTextbookBank();
+      var qs = bank.questions || [];
+      body +=
+        '<div class="cf-stats">' +
+          '<span class="cf-stat">剩余时间：<b id="cfBlitzSec">30</b> 秒</span>' +
+          '<span class="cf-stat">当前得分：<b id="cfBlitzScore">0</b> 分</span>' +
+          '<span class="cf-stat">当前连击：<b id="cfBlitzStreak">0</b> 题</span>' +
+        '</div>' +
+        '<div id="cfBlitzArena" class="cf-q-row" style="flex-direction:column;align-items:stretch;">' +
+          '<div class="cf-empty">题库来源：<code>DSDH-ar/ISAD</code>（' + qs.length + ' 道真题）。点击下方「开始 30 秒挑战」，答对 +10 分、连对额外加分！</div>' +
+        '</div>' +
+        '<div style="margin-top:10px;"><button type="button" class="cf-btn" id="cfBlitzStart">⚡ 开始 30 秒快问快答</button></div>';
+    }
+
+    openModal("课堂破冰小游戏 · 真心话大冒险 & 快问快答", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+
+    var mb = state.modal && state.modal.querySelector(".cf-modal-body");
+    if(mb){
+      mb.addEventListener("click", function(e){
+        var tBtn = e.target.closest ? e.target.closest("[data-game-tab]") : null;
+        if(tBtn){ openGamePanel({tab: tBtn.getAttribute("data-game-tab"), linkRoster: linkRoster}); return; }
+        var dBtn = e.target.closest ? e.target.closest("[data-game-draw]") : null;
+        if(dBtn){
+          var lr = byId("cfGameLinkRoster") ? byId("cfGameLinkRoster").checked : true;
+          var card = drawGameCard(dBtn.getAttribute("data-game-draw"), lr);
+          openGamePanel({tab: "tod", linkRoster: lr, card: card});
+        }
+      });
+    }
+    var addBtn = byId("cfGameAddCard");
+    if(addBtn){
+      addBtn.addEventListener("click", function(){
+        var k = byId("cfGameCustomKind") ? byId("cfGameCustomKind").value : "truth";
+        var tEl = byId("cfGameCustomText");
+        if(!tEl || !tEl.value.trim()){ toast("请输入卡片内容", "warn"); return; }
+        addCustomGameCard(k, tEl.value);
+        toast("已加入本轮" + (k === "dare" ? "大冒险" : "真心话") + "卡池");
+        tEl.value = "";
+      });
+    }
+    var startBtn = byId("cfBlitzStart");
+    if(startBtn){
+      startBtn.addEventListener("click", function(){
+        var qs = getTextbookBank().questions || [];
+        if(!qs.length){ toast("未加载教材题库", "warn"); return; }
+        if(gameState.blitzTimer) clearInterval(gameState.blitzTimer);
+        var left = 30, score = 0, streak = 0, bestStreak = 0, active = true;
+        function renderBlitzQ(){
+          var arena = byId("cfBlitzArena");
+          if(!arena || !active) return;
+          var q = qs[Math.floor(Math.random() * qs.length)];
+          arena.innerHTML =
+            '<div style="font-weight:700;font-size:15px;margin-bottom:6px;">[' + esc(q.category) + '] ' + esc(q.stem) + '</div>' +
+            q.options.map(function(o, i){
+              return '<button type="button" class="cf-q-opt" data-blitz-opt="' + i + '">' + "ABCD"[i] + ". " + esc(o) + "</button>";
+            }).join("");
+          arena.onclick = function(ev){
+            if(!active) return;
+            var ob = ev.target.closest ? ev.target.closest("[data-blitz-opt]") : null;
+            if(!ob) return;
+            var pick = parseInt(ob.getAttribute("data-blitz-opt"), 10);
+            if(pick === q.answer){
+              streak++;
+              if(streak > bestStreak) bestStreak = streak;
+              score += 10 + (streak >= 3 ? 5 : 0);
+              toast("答对！+" + (streak >= 3 ? 15 : 10) + " 分");
+            }else{
+              streak = 0;
+              toast("答错啦！正确答案是 " + "ABCD"[q.answer], "warn");
+            }
+            if(byId("cfBlitzScore")) byId("cfBlitzScore").textContent = String(score);
+            if(byId("cfBlitzStreak")) byId("cfBlitzStreak").textContent = String(streak);
+            renderBlitzQ();
+          };
+        }
+        if(byId("cfBlitzSec")) byId("cfBlitzSec").textContent = "30";
+        if(byId("cfBlitzScore")) byId("cfBlitzScore").textContent = "0";
+        if(byId("cfBlitzStreak")) byId("cfBlitzStreak").textContent = "0";
+        renderBlitzQ();
+        gameState.blitzTimer = setInterval(function(){
+          left--;
+          if(byId("cfBlitzSec")) byId("cfBlitzSec").textContent = String(Math.max(0, left));
+          if(left <= 0){
+            active = false;
+            clearInterval(gameState.blitzTimer);
+            gameState.blitzTimer = null;
+            var arena = byId("cfBlitzArena");
+            if(arena){
+              arena.innerHTML = '<div class="cf-ok" style="text-align:center;padding:18px;"><b>⏱ 时间到！最终得分：' + score + ' 分 · 最高连击：' + bestStreak + ' 题</b><p class="cf-sub">点击下方按钮可再来一局挑战！</p></div>';
+            }
+          }
+        }, 1000);
+      });
+    }
   }
 
   /* ---------------- 启动 ---------------- */
@@ -2276,6 +2668,10 @@
     openPulsePanel: openPulsePanel,
     openUpload: openUploadModal,
     openPractice: openPractice,
+    openGamePanel: openGamePanel,
+    drawGameCard: drawGameCard,
+    addCustomGameCard: addCustomGameCard,
+    getTextbookBank: getTextbookBank,
     toggleDanmaku: toggleDanmaku,
     rosterJson: rosterJson,
     getRoster: function(){ return state.roster; }

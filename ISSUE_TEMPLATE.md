@@ -20,7 +20,7 @@
   - **A3 教师身份改进**：移除前端明文口令，改用加盐 SHA-256 哈希 + 一次性课堂码，UI 明确安全边界
   - **A4 答题统计增强**：选项占比、正确率、防重复作答、智能学情提示、UTF-8 BOM CSV 导出与 0 作答空状态
   - **A5 过程化入仓与公平点名**：Mulberry32 可复现公平随机点名、`classroom-data/YYYY-MM-DD_<room>/` 7 文件脱敏归档、本地 Mock 沙箱保护生产库
-- **自动化验证**：`node --check` 零错误、`node test-classflow.js` 17/17 PASS、NFR-01（500 行解析校验）实测 `4 ms`、`node audit-security.js` 0 违规。
+- **自动化验证**：`node --check` 零错误、`node test-classflow.js` 19/19 PASS、NFR-01（500 行解析校验）实测 `4 ms`、`node audit-security.js` 0 违规。
 
 ### 3. AI 交互过程证明文件（D8）路径
 - 证明主文档：`08-AI交互过程证明.md`

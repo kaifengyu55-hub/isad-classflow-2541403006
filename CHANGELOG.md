@@ -78,3 +78,18 @@ node --check classflow.js && node --check classflow-cloud.js && node test-classf
 - `node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
 - `node 05-实施成果/test-classflow.js` → `通过 17 项，失败 0 项`（新增 TC-16 至 TC-17）。
 - `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。
+
+## [v2.3.0] - 2026-12-18（ISAD 100 题真实教材练习中心 + 课堂破冰小游戏）
+
+### 新增（Added）
+1. **直连 `DSDH-ar/ISAD` 教材与 100 道课程真题（`05-实施成果/isad-textbook-bank.js`、`05-实施成果/classflow.js`）**
+   - 直接解析课程官方仓库 `课程题库-ISAD与智能体.md` 全部 **100 道单选题**（信息系统分析与设计 70 题 + 智能体专题 30 题）及官方参考答案与解析，并内置 9 章在线教材与 3 个实验体系页面的 `dsdh-ar.github.io/ISAD` 直达链接。
+   - 「练习」面板全面升级为交互式刷题中心：支持分类筛选、错题本自动收录、实时解析，以及教师端「一键推送本题到课堂限时测验」。
+2. **课堂破冰小游戏（`05-实施成果/classflow.js`、`05-实施成果/demo-sandbox.html`）**
+   - **真心话大冒险（课程趣味版）**：内置 12 条真心话 + 10 条大冒险，支持随机盲盒、本轮防重抽、自定义添加班级卡片，以及联动当前花名册随机抽取在勤同学（自动跳过请假/缺勤）。
+   - **30 秒 ISAD 真题快问快答**：随机抽取教材真题进行 30 秒倒计时连击计分挑战。
+
+### 验证命令与结果（Verified）
+- `node --check 05-实施成果/isad-textbook-bank.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
+- `node 05-实施成果/test-classflow.js` → `通过 19 项，失败 0 项`（新增 TC-18 至 TC-19）。
+- `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。

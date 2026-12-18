@@ -56,11 +56,13 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 
+const bankPath = path.join(__dirname, "isad-textbook-bank.js");
 const cloudPath = path.join(__dirname, "classflow-cloud.js");
 const corePath = path.join(__dirname, "classflow.js");
 const cloudSrc = fs.readFileSync(cloudPath, "utf8");
 const coreSrc = fs.readFileSync(corePath, "utf8");
 
+vm.runInNewContext(fs.readFileSync(bankPath, "utf8"), sandbox, { filename: "isad-textbook-bank.js" });
 vm.runInNewContext(cloudSrc, sandbox, { filename: "classflow-cloud.js" });
 vm.runInNewContext(coreSrc, sandbox, { filename: "classflow.js" });
 
@@ -364,6 +366,34 @@ async function runTest(id, name, fn){
     assert.strictEqual(cards[0].accuracy, 100);
     const csv = CF.buildScorecardCsv(cards);
     assert.ok(csv.includes("254****006") && csv.includes("俞楷锋"));
+  });
+
+  /* TC-18: DSDH-ar/ISAD 教材题库加载与内容完整性 */
+  await runTest("TC-18", "DSDH-ar/ISAD 教材 100 道真题与在线章节直连加载", () => {
+    const bank = CF.getTextbookBank();
+    assert.strictEqual(bank.source, "https://github.com/DSDH-ar/ISAD");
+    assert.strictEqual(bank.questions.length, 100);
+    assert.strictEqual(bank.chapters.length, 12);
+    assert.ok(bank.questions[0].stem.length > 5 && bank.questions[0].options.length === 4);
+    assert.ok(bank.questions[0].explain.length > 5);
+    const agentQs = bank.questions.filter((q) => q.category === "智能体专题");
+    assert.strictEqual(agentQs.length, 30);
+  });
+
+  /* TC-19: 课堂破冰小游戏（真心话大冒险、防重抽与名册联动） */
+  await runTest("TC-19", "课堂破冰小游戏：真心话大冒险抽卡、自定义加卡与名册联动", () => {
+    const ok = CF.addCustomGameCard("truth", "自定义测试真心话：最喜欢哪一章内容？");
+    assert.strictEqual(ok, true);
+    const roster = { 学生: [
+      { 学号: "2541403006", 姓名: "俞楷锋", 状态: "在勤" },
+      { 学号: "2541403015", 姓名: "请假同学", 状态: "请假" }
+    ]};
+    const c1 = CF.drawGameCard("truth", true, roster);
+    assert.strictEqual(c1.kind, "truth");
+    assert.ok(c1.student && c1.student.includes("俞楷锋"), "应跳过请假同学并抽中在勤学生");
+    const c2 = CF.drawGameCard("dare", false);
+    assert.strictEqual(c2.kind, "dare");
+    assert.strictEqual(c2.student, null);
   });
 
   console.log(`=== 测试完成：通过 ${passed} 项，失败 ${failed} 项 ===`);
