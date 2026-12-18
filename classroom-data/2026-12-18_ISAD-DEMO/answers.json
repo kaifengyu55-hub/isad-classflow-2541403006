@@ -1,0 +1,98 @@
+[
+  {
+    "id": 1,
+    "question_id": 1,
+    "room": "ISAD-DEMO",
+    "display_name": "俞楷锋",
+    "choice": 0,
+    "created_at": "2026-12-18T11:56:48.725Z"
+  },
+  {
+    "id": 3,
+    "question_id": 1,
+    "room": "ISAD-DEMO",
+    "display_name": "林清雅",
+    "choice": 0,
+    "created_at": "2026-12-18T11:56:48.725Z"
+  },
+  {
+    "id": 5,
+    "question_id": 1,
+    "room": "ISAD-DEMO",
+    "display_name": "周明远",
+    "choice": 0,
+    "created_at": "2026-12-18T11:56:48.725Z"
+  },
+  {
+    "id": 7,
+    "question_id": 1,
+    "room": "ISAD-DEMO",
+    "display_name": "陈思涵",
+    "choice": 0,
+    "created_at": "2026-12-18T11:56:48.726Z"
+  },
+  {
+    "id": 9,
+    "question_id": 1,
+    "room": "ISAD-DEMO",
+    "display_name": "陆景川",
+    "choice": 1,
+    "created_at": "2026-12-18T11:56:48.726Z"
+  },
+  {
+    "id": 11,
+    "question_id": 1,
+    "room": "ISAD-DEMO",
+    "display_name": "顾言深",
+    "choice": 0,
+    "created_at": "2026-12-18T11:56:48.726Z"
+  },
+  {
+    "id": 2,
+    "question_id": 2,
+    "room": "ISAD-DEMO",
+    "display_name": "俞楷锋",
+    "choice": 1,
+    "created_at": "2026-12-18T11:56:48.725Z"
+  },
+  {
+    "id": 4,
+    "question_id": 2,
+    "room": "ISAD-DEMO",
+    "display_name": "林清雅",
+    "choice": 1,
+    "created_at": "2026-12-18T11:56:48.725Z"
+  },
+  {
+    "id": 6,
+    "question_id": 2,
+    "room": "ISAD-DEMO",
+    "display_name": "周明远",
+    "choice": 0,
+    "created_at": "2026-12-18T11:56:48.726Z"
+  },
+  {
+    "id": 8,
+    "question_id": 2,
+    "room": "ISAD-DEMO",
+    "display_name": "陈思涵",
+    "choice": 2,
+    "created_at": "2026-12-18T11:56:48.726Z"
+  },
+  {
+    "id": 10,
+    "question_id": 2,
+    "room": "ISAD-DEMO",
+    "display_name": "陆景川",
+    "choice": 0,
+    "created_at": "2026-12-18T11:56:48.726Z"
+  },
+  {
+    "id": 12,
+    "question_id": 2,
+    "room": "ISAD-DEMO",
+    "display_name": "顾言深",
+    "choice": 1,
+    "created_at": "2026-12-18T11:56:48.726Z"
+  }
+]
