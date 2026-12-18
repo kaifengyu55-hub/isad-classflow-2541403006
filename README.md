@@ -1,11 +1,22 @@
-# 点到
-需要 Node.js 24.2+ 和 npm。在项目目录运行 bash start.sh，自动安装、测试、构建并启动。Windows 可用 Git Bash。手机与电脑连接同一可信 Wi-Fi，允许访问 TCP 3000，打开终端显示的教师网址，创建课程，将二维码投屏。多网卡可运行 PUBLIC_URL=http://192.168.1.10:3000 bash start.sh 指定电脑实际地址。本地数据在 attendance.sqlite，请做好备份。
+# ClassFlow 云课堂 v3
 
-教师网址 # 后的随机串是管理凭据，妥善收藏，请勿投屏地址栏或分享。学生仅使用二维码或复制学生链接。每次发起生成新码，历史记录从顶部菜单切换。学号只支持英文字母、数字、下划线及非首位短横线。CSV 学号加单引号防止表格程序去除前导零。
+[进入在线课堂](https://diandao-class-8kx29.reassuringoctopus5.chatgpt.site)
 
-## GitHub
-安装 Git 与 GitHub CLI，运行 bash github.sh，首次网页授权时允许 workflows 权限。自动创建私有 diandao-class 仓库并推送，后续运行推送到 origin/main。每次推送和 PR 均测试构建。
-公网部署需 Cloudflare Workers 和名为 diandao 的 D1 数据库。GitHub Actions 仓库变量设置 D1_ID、CLOUDFLARE_ACCOUNT_ID，密钥设置 CLOUDFLARE_API_TOKEN（限目标账户 Workers 部署和 D1 所需权限）。推送 main 后自动部署 diandao-class，使用日志中的 HTTPS 地址。首次请求自动建表。各环境数据独立。
+## 上课
+1. 首次打开会自动生成独立教师工作台。复制并私下保存管理链接。网址 # 后的随机凭据相当于密码，切勿分享，不要在共享电脑保留。教师权限基于持有凭据，未对接学校身份系统。
+2. 输入课名和签到时长，可粘贴两列学号、姓名或导入 UTF-8 简单 CSV（可带表头，最多 500 人，姓名中勿含空格或分隔符）。不导入则允许自报身份。英文数字学号保留前导零、忽略大小写。名单无法防止冒名。
+3. 投屏时仅展示二维码窗口，隐藏地址栏。学生扫码填写姓名学号，在同一浏览器继续上课，清除浏览器数据会丢失凭据。停止签到后已签到学生仍能答题和讨论。学生界面发言对同学匿名，教师可见姓名。最近 80 条显示在课堂中。
+4. 单选题每题 2 至 6 项，收题后公布答案。点名从到场且被抽次数最少的学生中选择。候选学号排序后按 floor(seed / 2^32 × 人数) 定位，详情 JSON 包含种子和候选列表。
+5. 结束课堂后可从课堂记录查看报告。成绩 CSV、详情 JSON 含个人资料，请保密。正确率以已作答为分母。导入名单才显示签到率。旧版签到记录可用原教师网址查看。
 
-## 使用边界
-适合小班试用。学生自报身份，二维码可转发，无法校验实际到场。公开部署允许访客创建自己的课程。正式使用前应接入学校统一认证、访问限制、限流及数据清理策略，取得学生信息处理授权。公网仅用 HTTPS。管理链接泄露可导致名单泄露。
+## 实现与边界
+app.js 实现服务端校验和 SQLite/D1 存储，client.js 与 page.js 提供双端页面。lessons、marks 延用旧表，rooms 保存名单与结束状态，tickets 保存学生凭据摘要，events 保存题目、作答、点名、讨论。客户端约每 3 秒同步，失败后延迟重试。当前适合小班试用，未进行大班压力测试，未接入校园认证、数据自动清理或内容审核。使用真实名单前须取得授权并确定保存期限。公共站点允许访客创建各自的课堂。
+
+## 终端与 GitHub
+Node.js 24.2+，安装 Git，执行 bash start.sh 自动安装、测试、构建和启动。手机和电脑须在同一可信网络，使用终端显示的地址。可用 PUBLIC_URL 指定对外地址。数据保存在 attendance.sqlite，公网使用 HTTPS。
+- npm test 验证签到去重、名单、跨课堂隔离、答题、点名与结束状态。npm run build 生成 Worker。bash github.sh 将当前项目提交至已配置的 origin/main。
+- 教师在专用干净克隆的 main 分支运行 bash archive.sh，按提示粘贴教师链接，导出已结束课堂的七份匿名统计。bash archive.sh --watch --push 每分钟同步，并以本机 Git 身份推送到公开仓库，Ctrl+C 停止。仅在允许公开汇总数据时启用。不会上传教师凭据、学生身份、题干或讨论原文。请勿在归档目录放置或改写其他文件。讨论统计最多包含最近 80 条。
+- GitHub Actions 在推送、PR 时执行测试构建并保存产物。可选独立 Cloudflare 部署需配置 D1_ID、CLOUDFLARE_ACCOUNT_ID 变量与 CLOUDFLARE_API_TOKEN 密钥。此流程与现有 Sites 站点独立，数据库不互通。
+
+## 课程材料
+GitHub 仓库根目录的 01 至 08、CHANGELOG 和 ISSUE_TEMPLATE 保留原 ClassFlow v2 设计、演示与证明，所涉测试记录针对旧版。05-实施成果 内可运行 node test-classflow.js。v3 使用本 README 所述的独立联网实现。原始样例数据可查 backup-before-diandao-0007027 分支。
