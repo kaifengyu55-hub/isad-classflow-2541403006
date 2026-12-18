@@ -1,0 +1,18 @@
+[
+  {
+    "id": 1,
+    "room": "ISAD-DEMO",
+    "content": "欢迎来到信息系统分析与设计演示课堂！",
+    "nickname": "丁老师",
+    "visible": true,
+    "created_at": "2026-12-18T11:56:48.724Z"
+  },
+  {
+    "id": 2,
+    "room": "ISAD-DEMO",
+    "content": "老师，列级权限和 RLS 的区别能再举个例子吗？",
+    "nickname": "丁老师",
+    "visible": true,
+    "created_at": "2026-12-18T11:56:48.725Z"
+  }
+]
