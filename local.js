@@ -5,6 +5,17 @@ import app from "./app.js";
 export function database(path) {
   const db = new DatabaseSync(path);
   return {
+    batch(statements) {
+      db.exec("BEGIN");
+      try {
+        const results = statements.map((x) => x.run());
+        db.exec("COMMIT");
+        return results;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
     prepare(s) {
       const q = db.prepare(s);
       const bind = (...p) => ({

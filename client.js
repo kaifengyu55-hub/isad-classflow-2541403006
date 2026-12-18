@@ -29,7 +29,8 @@ export default function client() {
     toast = setTimeout(() => ($("msg").textContent = ""), 4000);
   }
   async function api(op, args = {}) {
-    const r = await fetch("/" + op, {
+    const r = await fetch("/v3/" + op + "?r=" + random(), {
+      cache: "no-store",
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, ...auth, ...args }),
@@ -518,6 +519,9 @@ export default function client() {
     if (confirm("结束课堂将停止签到、作答和讨论，确定结束？")) send("finish");
   };
   $("back").onclick = () => home().catch((e) => say(e.message));
+  document.querySelector("dialog").onclose = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+  };
   $("dismiss").onclick = () => document.querySelector("dialog").close();
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -535,7 +539,9 @@ export default function client() {
     if (op === "copy") return copy(data.link);
     if (op === "screen") {
       draw($("large"));
-      document.querySelector("dialog").showModal();
+      const dlg = document.querySelector("dialog");
+      dlg.showModal();
+      dlg.requestFullscreen?.().catch(() => say("请隐藏地址栏后投屏"));
       return;
     }
     if (op === "csv")

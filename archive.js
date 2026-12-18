@@ -8,7 +8,7 @@ const key = (
 if (!/^[a-f0-9-]{36}$/.test(key)) throw Error("管理凭据无效");
 const url = "https://diandao-class-8kx29.reassuringoctopus5.chatgpt.site";
 async function api(route, id) {
-  const res = await fetch(url + "/" + route, {
+  const res = await fetch(url + "/v3/" + route, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ key, id }),

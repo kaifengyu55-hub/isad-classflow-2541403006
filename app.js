@@ -24,7 +24,7 @@ const number = (x) => typeof x === "string" && /^\w[\w-]{0,31}$/.test(x);
 export default {
   async fetch(req, { DB }) {
     const u = new URL(req.url),
-      op = u.pathname.slice(1);
+      op = u.pathname.slice(1).replace(/^v3[/]/, "");
     if (req.method === "GET")
       return new Response(page, {
         headers: { ...headers, "Content-Type": "text/html;charset=utf-8" },
@@ -93,20 +93,22 @@ export default {
         r.num = r.num.toUpperCase();
         seen.add(r.num);
       }
-      const rid = crypto.randomUUID();
-      await run(
-        "INSERT INTO rooms(id,roster) VALUES(?,?)",
-        rid,
-        JSON.stringify(roster.map(({ num, name }) => ({ num, name }))),
-      );
-      await run(
-        "INSERT INTO lessons VALUES(?,?,?,?,?)",
-        rid,
-        owner,
-        title.trim(),
-        now + minutes * 60000,
-        now,
-      );
+      const rid = "cf-" + crypto.randomUUID();
+      await DB.batch([
+        sql(
+          "INSERT INTO rooms(id,roster) VALUES(?,?)",
+          rid,
+          JSON.stringify(roster.map(({ num, name }) => ({ num, name }))),
+        ),
+        sql(
+          "INSERT INTO lessons VALUES(?,?,?,?,?)",
+          rid,
+          owner,
+          title.trim(),
+          now + minutes * 60000,
+          now,
+        ),
+      ]);
       return out({ id: rid });
     }
     if (op === "courses" && owner)
@@ -118,10 +120,11 @@ export default {
       );
     if (typeof id !== "string") return bad();
     const l = await sql(
-      "SELECT l.*,COALESCE(r.roster,'[]') roster,COALESCE(r.finished,0) finished FROM lessons l LEFT JOIN rooms r ON r.id=l.id WHERE l.id=?",
+      "SELECT l.*,r.id AS roomId,COALESCE(r.roster,'[]') roster,COALESCE(r.finished,0) finished FROM lessons l LEFT JOIN rooms r ON r.id=l.id WHERE l.id=?",
       id,
     ).first();
-    if (!l) return bad("课堂不存在", 404);
+    if (!l || (id.startsWith("cf-") && !l.roomId))
+      return bad("课堂不存在", 404);
     const people = JSON.parse(l.roster),
       teacher = owner === l.owner;
     const info = { title: l.title, ends: l.ends, now, finished: l.finished };
@@ -141,18 +144,28 @@ export default {
       )
         return bad("与教师名单不符", 403);
       const secret = await hash(token);
-      if (
-        !(await run(
+      const stamp = Date.now();
+      const [, inserted] = await DB.batch([
+        sql(
+          "INSERT OR IGNORE INTO tickets SELECT id,?,? FROM lessons WHERE id=? AND ends>? AND NOT EXISTS (SELECT 1 FROM marks WHERE id=? AND num=?)",
+          num,
+          secret,
+          id,
+          stamp,
+          id,
+          num,
+        ),
+        sql(
           "INSERT OR IGNORE INTO marks SELECT id,?,?,? FROM lessons WHERE id=? AND ends>?",
           num,
           name.trim(),
           now,
           id,
-          Date.now(),
-        ))
-      )
+          stamp,
+        ),
+      ]);
+      if (!inserted.meta.changes)
         return bad("该学号已签到，请用原设备进入", 409);
-      await run("INSERT INTO tickets VALUES(?,?,?)", id, num, secret);
       return out({ ts: now });
     }
     const student =
