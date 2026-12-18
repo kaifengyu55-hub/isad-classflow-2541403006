@@ -60,3 +60,21 @@ node --check classflow.js && node --check classflow-cloud.js && node test-classf
 - `node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
 - `node 05-实施成果/test-classflow.js` → `通过 15 项，失败 0 项`（新增 TC-13 至 TC-15）。
 - `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。
+
+## [v2.2.0] - 2026-12-18（高审美互动 UI + 课堂脉搏 + 个人成绩单 + 一键演示）
+
+### 新增与优化（Added & Changed）
+1. **高审美工作台与全卡片直达交互（`05-实施成果/demo-sandbox.html`）**
+   - 重构演示页为毛玻璃双主题工作台（浅色办公模式 + 深色教室投影模式，持久化于 `localStorage`），新增实时 4 项 KPI 概览带与 6 张直接可点击的功能卡片，全面适配 `375px` 移动端 `44px` 触控热区。
+   - 新增顶部「一键载入演示课堂」按钮（`seedDemoClassroom()`），一键填充模拟名册、2 道限时随堂题、6 名学生作答、弹幕、举手队列与节奏反馈，即开即演。
+2. **课堂脉搏：举手排队与听课节奏反馈（`05-实施成果/classflow.js`）**
+   - 新增 `raiseHand()`、`resolveHand()`、`submitMood()`、`summarizeMood()` 与 `openPulsePanel()`，支持学生举手去重排队、教师一键标记已解答、可视化听课理解度进度条及 `>= 35%` 偏快/重讲预警。
+3. **全班个人学情成绩单与脱敏 CSV 导出（`05-实施成果/classflow.js`）**
+   - 新增 `buildStudentScorecard()` 与 `buildScorecardCsv()`，嵌入学情驾驶舱并支持学号脱敏导出。
+4. **悬浮栏交互修复**
+   - 修复悬浮栏点击「互动」时优先打开当前身份面板（`openLivePanel()`），并新增「脉搏」快捷入口。
+
+### 验证命令与结果（Verified）
+- `node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
+- `node 05-实施成果/test-classflow.js` → `通过 17 项，失败 0 项`（新增 TC-16 至 TC-17）。
+- `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。

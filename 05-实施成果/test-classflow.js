@@ -330,6 +330,42 @@ async function runTest(id, name, fn){
     assert.strictEqual(hit[0].summary.room, "ISAD-202");
   });
 
+  /* TC-16: 课堂脉搏（举手排队与听课节奏 35% 放慢预警） */
+  await runTest("TC-16", "课堂脉搏：举手排队去重、解答与听课节奏预警", () => {
+    const ps = { hands: [], moods: { ok: 0, fast: 0, repeat: 0 } };
+    CF.raiseHand("林清雅", "ER图外键怎么建", ps);
+    CF.raiseHand("林清雅", "重复举手应去重", ps);
+    assert.strictEqual(ps.hands.length, 1);
+    CF.resolveHand(ps.hands[0].id, ps);
+    assert.strictEqual(ps.hands[0].resolved, true);
+
+    CF.submitMood("ok", ps);
+    CF.submitMood("fast", ps);
+    CF.submitMood("repeat", ps);
+    const sum = CF.summarizeMood(ps.moods);
+    assert.strictEqual(sum.total, 3);
+    assert.strictEqual(sum.needSlowDown, true);
+  });
+
+  /* TC-17: 学生个人学情成绩单与学号脱敏 CSV 导出 */
+  await runTest("TC-17", "学生个人学情成绩单统计与脱敏 CSV 导出", () => {
+    const roster = { 学生: [
+      { 学号: "2541403006", 姓名: "俞楷锋", 状态: "在勤" },
+      { 学号: "2541403011", 姓名: "林清雅", 状态: "请假" }
+    ]};
+    const qs = [{ id: 1, answer_index: 0 }, { id: 2, answer_index: 1 }];
+    const ans = {
+      "1": [{ display_name: "俞楷锋", choice: 0 }],
+      "2": [{ display_name: "俞楷锋", choice: 1 }]
+    };
+    const cards = CF.buildStudentScorecard(roster, qs, ans, {});
+    assert.strictEqual(cards[0].name, "俞楷锋");
+    assert.strictEqual(cards[0].answered, 2);
+    assert.strictEqual(cards[0].accuracy, 100);
+    const csv = CF.buildScorecardCsv(cards);
+    assert.ok(csv.includes("254****006") && csv.includes("俞楷锋"));
+  });
+
   console.log(`=== 测试完成：通过 ${passed} 项，失败 ${failed} 项 ===`);
   if(failed > 0) process.exit(1);
 })();

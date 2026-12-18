@@ -1,100 +1,729 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ClassFlow v2.0 离线演示沙箱（Mock 模式）</title>
+  <title>ClassFlow v2.2 · 智能课堂互动与学情工作台（2541403006-俞楷锋）</title>
   <style>
-    :root { --accent:#2563eb; --bg:#f8fafc; --card:#ffffff; --border:#e2e8f0; --text:#0f172a; --muted:#475569; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-    main { max-width:900px; margin:32px auto; padding:0 20px 100px; }
-    .hero { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:24px; margin-bottom:20px; }
-    .hero h1 { margin:0 0 8px; font-size:24px; }
-    .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#dbeafe; color:#1d4ed8; font-weight:600; margin-right:6px; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
-    .card h3 { margin:0 0 8px; font-size:16px; }
-    .card p { margin:0; font-size:14px; color:var(--muted); }
-    code { background:#f1f5f9; padding:2px 5px; border-radius:4px; font-size:13px; }
-    /* ClassFlow 悬浮条与弹窗基础样式 */
-    .cf-dock { position:fixed; right:18px; bottom:18px; z-index:9990; display:flex; align-items:center; gap:8px; }
-    .cf-tools { display:flex; gap:6px; background:#fff; padding:6px; border-radius:999px; border:1px solid var(--border); box-shadow:0 8px 24px rgba(15,23,42,.12); }
-    .cf-tools[hidden] { display:none; }
-    .cf-tool, .cf-toggle { border:1px solid var(--border); background:#fff; color:var(--text); border-radius:999px; padding:8px 12px; cursor:pointer; font-size:13px; display:inline-flex; align-items:center; gap:6px; min-height:40px; }
-    .cf-toggle { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
-    .cf-ico { width:20px; height:20px; border-radius:50%; background:#eff6ff; color:var(--accent); display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
-    .cf-modal { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:9995; display:flex; align-items:center; justify-content:center; padding:16px; }
-    .cf-modal[hidden] { display:none; }
-    .cf-modal-card { width:min(760px,100%); max-height:88vh; background:#fff; border-radius:14px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,.25); }
-    .cf-modal-head { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid var(--border); }
-    .cf-modal-title { margin:0; font-size:17px; }
-    .cf-modal-close { border:none; background:none; font-size:22px; cursor:pointer; color:var(--muted); min-width:40px; min-height:40px; }
-    .cf-modal-body { padding:16px 18px; overflow-y:auto; flex:1; }
-    .cf-modal-foot { padding:12px 18px; border-top:1px solid var(--border); display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
-    .cf-btn { border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:8px; padding:8px 14px; cursor:pointer; font-size:13px; min-height:40px; }
-    .cf-btn.ghost { background:#fff; color:var(--text); border-color:var(--border); }
-    .cf-btn.danger { background:#dc2626; border-color:#dc2626; }
-    .cf-field { display:block; margin:10px 0; font-size:13px; }
-    .cf-field span { display:block; font-weight:600; margin-bottom:4px; }
-    .cf-field input, .cf-field textarea, .cf-field select { width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; }
-    .cf-check { display:inline-flex; align-items:center; gap:6px; font-size:13px; margin:6px 10px 6px 0; }
-    .cf-sub { font-size:13px; color:var(--muted); margin:6px 0; }
-    .cf-ok { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; padding:10px 12px; border-radius:8px; font-size:13px; }
-    .cf-table-scroll { overflow-x:auto; border:1px solid var(--border); border-radius:8px; margin:8px 0; }
-    .cf-table { width:100%; border-collapse:collapse; font-size:13px; }
-    .cf-table th, .cf-table td { padding:7px 8px; border-bottom:1px solid var(--border); text-align:left; }
-    .cf-table th { background:#f8fafc; }
-    .cf-stats { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
-    .cf-stat { background:#f1f5f9; padding:5px 10px; border-radius:8px; font-size:13px; }
-    .cf-live-list { display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto; margin:6px 0; }
-    .cf-dm-row, .cf-q-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px; border:1px solid var(--border); border-radius:8px; font-size:13px; }
-    .cf-dm-nick { font-weight:700; color:#1d4ed8; }
-    .cf-badge { display:inline-block; padding:2px 8px; border-radius:999px; background:#e0e7ff; color:#3730a3; font-size:12px; font-weight:600; }
-    .cf-badge.teacher { background:#fef3c7; color:#92400e; }
-    .cf-q-opt { display:block; width:100%; text-align:left; padding:10px 12px; margin:6px 0; border:1px solid var(--border); border-radius:8px; background:#fff; cursor:pointer; }
-    .cf-q-opt.picked { border-color:var(--accent); background:#eff6ff; font-weight:600; }
-    .cf-toast { position:fixed; top:18px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:9px 16px; border-radius:999px; font-size:13px; opacity:0; pointer-events:none; transition:.2s; z-index:9999; }
-    .cf-toast.show { opacity:1; }
-    .cf-toast.warn { background:#b91c1c; }
-    .cf-danmaku { position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:9980; }
-    .cf-danmaku-item { position:absolute; left:100%; white-space:nowrap; font-size:18px; font-weight:700; color:#0f172a; background:rgba(255,255,255,.88); padding:4px 12px; border-radius:999px; box-shadow:0 2px 8px rgba(0,0,0,.1); animation:cfFly linear forwards; }
-    @keyframes cfFly { from { transform:translateX(0); } to { transform:translateX(calc(-100vw - 100%)); } }
+    :root {
+      --bg: #f6f8fb;
+      --bg-mesh-1: rgba(37, 99, 235, 0.08);
+      --bg-mesh-2: rgba(16, 185, 129, 0.07);
+      --surface: rgba(255, 255, 255, 0.86);
+      --surface-solid: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.12);
+      --amber: #d97706;
+      --danger: #dc2626;
+      --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.18);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+    }
+    [data-theme="dark"] {
+      --bg: #090e1a;
+      --bg-mesh-1: rgba(59, 130, 246, 0.16);
+      --bg-mesh-2: rgba(16, 185, 129, 0.12);
+      --surface: rgba(15, 23, 42, 0.78);
+      --surface-solid: #111827;
+      --surface-subtle: #1e293b;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --accent-soft: rgba(59, 130, 246, 0.18);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.18);
+      --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.40);
+      --shadow-lg: 0 28px 70px rgba(0, 0, 0, 0.65);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 70% 50% at 15% -10%, var(--bg-mesh-1), transparent 60%),
+        radial-gradient(ellipse 60% 45% at 88% 8%, var(--bg-mesh-2), transparent 55%);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color .25s ease, color .25s ease;
+    }
+
+    /* 顶部毛玻璃导航栏 */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.30);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      animation: pulseDot 2s infinite;
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* 主容器 */
+    main {
+      max-width: 1060px;
+      margin: 28px auto 0;
+      padding: 0 20px 110px;
+    }
+
+    /* Hero 区域 */
+    .hero {
+      background: var(--surface);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      box-shadow: var(--shadow-md);
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .hero-copy { max-width: 640px; }
+    .eyebrow {
+      display: inline-flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .tag {
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 3.2vw, 30px);
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .hero-cta {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 实时 KPI 概览带 */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    @media (max-width: 720px) {
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .kpi-val { font-size: 22px; font-weight: 700; margin-top: 2px; letter-spacing: -0.02em; }
+
+    /* 六宫格直接可交互功能卡 */
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin: 6px 0 12px;
+    }
+    .section-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    .section-head span { font-size: 12px; color: var(--muted); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .action-card {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 148px;
+    }
+    .action-card:hover, .action-card:focus-visible {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-md);
+      border-color: var(--accent);
+      outline: none;
+    }
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .card-arrow {
+      font-size: 13px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .action-card h3 { margin: 2px 0 0; font-size: 16px; font-weight: 700; }
+    .action-card p { margin: 0; font-size: 13px; color: var(--muted); }
+
+    /* ClassFlow 悬浮条与弹窗高级样式 */
+    .cf-dock {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 9990;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: calc(100vw - 24px);
+    }
+    .cf-tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      padding: 6px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-md);
+    }
+    .cf-tools[hidden] { display: none; }
+    .cf-tool, .cf-toggle {
+      border: 1px solid var(--border);
+      background: var(--surface-solid);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 13px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      transition: all .16s ease;
+    }
+    .cf-tool:hover { border-color: var(--accent); color: var(--accent); }
+    .cf-toggle {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      border-color: transparent;
+      font-weight: 600;
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.32);
+    }
+    .cf-toggle:hover { filter: brightness(1.08); }
+    .cf-ico {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .cf-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 14, 26, 0.52);
+      backdrop-filter: blur(6px);
+      z-index: 9995;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .cf-modal[hidden] { display: none; }
+    .cf-modal-card {
+      width: min(780px, 100%);
+      max-height: 88vh;
+      background: var(--surface-solid);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: var(--shadow-lg);
+      animation: cfPop .18s ease-out;
+    }
+    @keyframes cfPop {
+      from { opacity: 0; transform: translateY(8px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .cf-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .cf-modal-title { margin: 0; font-size: 17px; font-weight: 700; }
+    .cf-modal-close {
+      border: 1px solid transparent;
+      background: transparent;
+      font-size: 22px;
+      cursor: pointer;
+      color: var(--muted);
+      min-width: 44px;
+      min-height: 44px;
+      border-radius: 10px;
+    }
+    .cf-modal-close:hover { background: var(--surface-subtle); color: var(--text); }
+    .cf-modal-body { padding: 18px 20px; overflow-y: auto; flex: 1; }
+    .cf-modal-foot {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+      background: var(--surface);
+    }
+
+    .cf-btn {
+      border: 1px solid transparent;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      border-radius: 10px;
+      padding: 9px 15px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all .15s ease;
+    }
+    .cf-btn:hover { filter: brightness(1.07); }
+    .cf-btn.ghost {
+      background: var(--surface-solid);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .cf-btn.ghost:hover { border-color: var(--accent); color: var(--accent); }
+    .cf-btn.danger { background: var(--danger); }
+
+    .cf-h4 { margin: 14px 0 6px; font-size: 14px; font-weight: 700; }
+    .cf-field { display: block; margin: 10px 0; font-size: 13px; }
+    .cf-field span { display: block; font-weight: 600; margin-bottom: 5px; }
+    .cf-field input, .cf-field textarea, .cf-field select {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      font-size: 14px;
+      background: var(--surface-solid);
+      color: var(--text);
+      min-height: 42px;
+    }
+    .cf-field input:focus, .cf-field textarea:focus, .cf-field select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .cf-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin: 6px 10px 6px 0; }
+    .cf-sub { font-size: 13px; color: var(--muted); margin: 6px 0; }
+    .cf-ok {
+      background: var(--emerald-soft);
+      border: 1px solid rgba(5, 150, 105, 0.25);
+      color: var(--emerald);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .cf-empty {
+      padding: 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      background: var(--surface-subtle);
+      border-radius: 10px;
+    }
+    .cf-table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin: 8px 0; }
+    .cf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .cf-table th, .cf-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    .cf-table th { background: var(--surface-subtle); font-weight: 600; }
+    .cf-stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+    .cf-stat {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .cf-live-list { display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; margin: 6px 0; }
+    .cf-dm-row, .cf-q-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 13px;
+      background: var(--surface);
+    }
+    .cf-dm-nick { font-weight: 700; color: var(--accent); }
+    .cf-badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .cf-badge.teacher { background: rgba(217, 119, 6, 0.16); color: var(--amber); }
+    .cf-q-opt {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 11px 14px;
+      margin: 6px 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface-solid);
+      color: var(--text);
+      cursor: pointer;
+      min-height: 44px;
+      transition: all .15s ease;
+    }
+    .cf-q-opt:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+    .cf-q-opt.picked { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+    .cf-q-opt:disabled { opacity: 0.65; cursor: not-allowed; }
+    .cf-toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: .2s;
+      z-index: 9999;
+      box-shadow: var(--shadow-md);
+    }
+    .cf-toast.show { opacity: 1; }
+    .cf-toast.warn { background: #b91c1c; }
+    .cf-danmaku { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 9980; }
+    .cf-danmaku-item {
+      position: absolute;
+      left: 100%;
+      white-space: nowrap;
+      font-size: 17px;
+      font-weight: 700;
+      color: #0f172a;
+      background: rgba(255, 255, 255, 0.92);
+      padding: 5px 14px;
+      border-radius: 999px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+      animation: cfFly linear forwards;
+    }
+    @keyframes cfFly { from { transform: translateX(0); } to { transform: translateX(calc(-100vw - 100%)); } }
   </style>
 </head>
 <body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">CF</span>
+        <span>ClassFlow v2.2 工作台</span>
+        <span class="status-pill"><span class="status-dot"></span>本地 Mock 沙盒已就绪</span>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="cf-btn" id="btnSeedDemo">✨ 一键载入演示课堂</button>
+        <button type="button" class="cf-btn ghost" id="btnThemeToggle">🌙 深色投影模式</button>
+      </div>
+    </div>
+  </header>
+
   <main>
     <section class="hero">
-      <div>
-        <span class="tag">ClassFlow v2.0</span>
-        <span class="tag">本地 Mock 沙箱默认开启</span>
-        <span class="tag">绝不触碰生产数据</span>
+      <div class="hero-copy">
+        <div class="eyebrow">
+          <span class="tag">2541403006 · 俞楷锋</span>
+          <span class="tag">方向一：过程数据入仓</span>
+          <span class="tag">方向二：公平与智能考核</span>
+        </div>
+        <h1>《信息系统分析与设计》智能课堂互动演示台</h1>
+        <p>点击上方「一键载入演示课堂」即可自动填充模拟学生、限时随堂题、弹幕与作答数据；点击下方任意功能卡片或右下角悬浮栏均可直接操作。</p>
       </div>
-      <h1>《信息系统分析与设计》期末上机现场演示页</h1>
-      <p>点击右下角 <b>ClassFlow</b> 悬浮条即可体验全部优化功能：名单健壮性校验（A1）、高可靠云端同步（A2）、加盐哈希与一次性课堂码鉴权（A3）、增强答题统计与 CSV 导出（A4）、可复现公平随机点名与过程化数据入仓（A5）。</p>
+      <div class="hero-cta">
+        <button type="button" class="cf-btn" data-launch="dashboard">📊 打开学情驾驶舱</button>
+        <button type="button" class="cf-btn ghost" data-launch="live">🎓 进入教师/学生端</button>
+      </div>
     </section>
+
+    <section class="kpi-strip" aria-label="课堂实时指标">
+      <div class="kpi-card">
+        <div class="kpi-label">当前在册学生</div>
+        <div class="kpi-val" id="kpiStudents">0 人</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">已发布随堂题</div>
+        <div class="kpi-val" id="kpiQuestions">0 道</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">待解答举手</div>
+        <div class="kpi-val" id="kpiHands">0 人</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">本地历史归档</div>
+        <div class="kpi-val" id="kpiArchives">0 节</div>
+      </div>
+    </section>
+
+    <div class="section-head">
+      <h2>核心功能直达（点击任意卡片立即体验）</h2>
+      <span>所有操作均运行在本地安全沙盒，绝不触碰线上生产库</span>
+    </div>
+
     <section class="grid">
-      <div class="card">
-        <h3>1. 演示名单健壮性（A1）</h3>
-        <p>点「名单」，粘贴包含重复学号、非 8–12 位非法学号、缺失专业的 CSV，观察红/黄高亮、行号提示与「成功 N 行 / 跳过 M 行」汇总。</p>
-      </div>
-      <div class="card">
-        <h3>2. 演示鉴权与互动（A2 / A3 / A4）</h3>
-        <p>点「互动」，保持勾选 Mock 沙箱模式，以教师身份生成一次性课堂码进入，发布题目、查看答题统计、学情提示并导出 CSV。</p>
-      </div>
-      <div class="card">
-        <h3>3. 演示公平点名与入仓（A5）</h3>
-        <p>在名单面板点击「公平随机点名」验证同种子复现；点击「入仓」体验学号脱敏开关与离线打包下载 7 个规范过程文件。</p>
-      </div>
+      <button type="button" class="action-card" data-launch="roster">
+        <div class="card-top">
+          <span class="card-icon">名</span>
+          <span class="card-arrow">打开面板 →</span>
+        </div>
+        <h3>名单校验与公平随机点名</h3>
+        <p>自动高亮重复学号与非法格式行号、补全缺省专业；支持种子可复现随机点名并排除缺勤学生。</p>
+      </button>
+
+      <button type="button" class="action-card" data-launch="live">
+        <div class="card-top">
+          <span class="card-icon">互</span>
+          <span class="card-arrow">进入课堂 →</span>
+        </div>
+        <h3>限时发题、弹幕与安全鉴权</h3>
+        <p>加盐 SHA-256 与一次性课堂码鉴权；支持 30–180 秒倒计时自动锁题、防重答与断线熔断。</p>
+      </button>
+
+      <button type="button" class="action-card" data-launch="dashboard">
+        <div class="card-top">
+          <span class="card-icon">析</span>
+          <span class="card-arrow">查看驾驶舱 →</span>
+        </div>
+        <h3>多题学情驾驶舱与成绩单</h3>
+        <p>零外部依赖本地 SVG 柱状图展示各题正确率与薄弱题建议，内置全班个人学情成绩单与 CSV 导出。</p>
+      </button>
+
+      <button type="button" class="action-card" data-launch="pulse">
+        <div class="card-top">
+          <span class="card-icon">脉</span>
+          <span class="card-arrow">互动反馈 →</span>
+        </div>
+        <h3>课堂脉搏：举手队列与节奏投票</h3>
+        <p>学生实时反馈「听懂了 / 有点快 / 再讲一遍」并举手排队提问，教师端一键叫号并接收节奏预警。</p>
+      </button>
+
+      <button type="button" class="action-card" data-launch="upload">
+        <div class="card-top">
+          <span class="card-icon">云</span>
+          <span class="card-arrow">归档入仓 →</span>
+        </div>
+        <h3>过程化课堂数据脱敏入仓</h3>
+        <p>一键将名册、考勤、弹幕、题目、答卷与点名记录打包为 7 个规范 JSON/CSV 文件，默认脱敏学号。</p>
+      </button>
+
+      <button type="button" class="action-card" data-launch="history">
+        <div class="card-top">
+          <span class="card-icon">史</span>
+          <span class="card-arrow">检索历史 →</span>
+        </div>
+        <h3>课堂历史归档检索</h3>
+        <p>按课堂号或日期快速检索已归档的历史课堂，随时回看互动统计摘要并重新导出 JSON。</p>
+      </button>
     </section>
   </main>
 
   <script src="classflow-cloud.js"></script>
   <script src="classflow.js"></script>
   <script>
-    if(window.ClassFlowCloud){
-      window.ClassFlowCloud.enableMockMode(true);
-    }
+    (function(){
+      if(window.ClassFlowCloud){
+        window.ClassFlowCloud.enableMockMode(true);
+      }
+
+      /* 深/浅色主题持久化切换 */
+      var themeKey = "cf_demo_theme_v2";
+      function applyTheme(theme){
+        var t = theme === "dark" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", t);
+        var btn = document.getElementById("btnThemeToggle");
+        if(btn) btn.textContent = t === "dark" ? "☀️ 浅色办公模式" : "🌙 深色投影模式";
+        try { localStorage.setItem(themeKey, t); } catch(e){}
+      }
+      try { applyTheme(localStorage.getItem(themeKey) || "light"); } catch(e){ applyTheme("light"); }
+      document.getElementById("btnThemeToggle").addEventListener("click", function(){
+        var cur = document.documentElement.getAttribute("data-theme");
+        applyTheme(cur === "dark" ? "light" : "dark");
+      });
+
+      /* 刷新顶部实时 KPI 概览 */
+      function refreshKpis(){
+        if(!window.ClassFlow || !window.ClassFlowCloud) return;
+        var roster = window.ClassFlow.getRoster();
+        var sCount = (roster && roster.学生) ? roster.学生.length : 0;
+        document.getElementById("kpiStudents").textContent = sCount + " 人";
+        var archives = window.ClassFlow.loadArchiveHistory ? window.ClassFlow.loadArchiveHistory() : [];
+        document.getElementById("kpiArchives").textContent = archives.length + " 节";
+        try {
+          var rawPulse = localStorage.getItem("cf_pulse_state_v2");
+          var ps = rawPulse ? JSON.parse(rawPulse) : {hands: []};
+          var pending = (ps.hands || []).filter(function(h){ return !h.resolved; }).length;
+          document.getElementById("kpiHands").textContent = pending + " 人";
+        } catch(e){}
+        window.ClassFlowCloud.fetchQuestions(0).then(function(qs){
+          document.getElementById("kpiQuestions").textContent = (qs ? qs.length : 0) + " 道";
+        }).catch(function(){});
+      }
+
+      /* 一键载入演示课堂 */
+      document.getElementById("btnSeedDemo").addEventListener("click", function(){
+        if(!window.ClassFlow || !window.ClassFlow.seedDemoClassroom) return;
+        window.ClassFlow.seedDemoClassroom().then(function(){
+          refreshKpis();
+          window.ClassFlow.openDashboard();
+        });
+      });
+
+      /* 绑定所有直达卡片与按钮 */
+      document.addEventListener("click", function(e){
+        var el = e.target.closest ? e.target.closest("[data-launch]") : null;
+        if(!el || !window.ClassFlow) return;
+        var target = el.getAttribute("data-launch");
+        if(target === "roster") window.ClassFlow.openRoster();
+        else if(target === "live") window.ClassFlow.openLive();
+        else if(target === "dashboard") window.ClassFlow.openDashboard();
+        else if(target === "pulse") window.ClassFlow.openPulsePanel();
+        else if(target === "upload") window.ClassFlow.openUpload();
+        else if(target === "history") window.ClassFlow.openArchiveHistory();
+        setTimeout(refreshKpis, 200);
+      });
+
+      document.addEventListener("DOMContentLoaded", function(){
+        setTimeout(refreshKpis, 120);
+      });
+    })();
   </script>
 </body>
 </html>

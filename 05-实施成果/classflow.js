@@ -693,6 +693,105 @@
     });
   }
 
+  /* ---------------- [拓展 4] 课堂脉搏：举手队列与听课节奏投票 ---------------- */
+  var PULSE_KEY = "cf_pulse_state_v2";
+  function loadPulseState(){
+    try {
+      if(typeof localStorage !== "undefined"){
+        var raw = localStorage.getItem(PULSE_KEY);
+        if(raw){
+          var obj = JSON.parse(raw);
+          if(obj && Array.isArray(obj.hands) && obj.moods) return obj;
+        }
+      }
+    } catch(e){}
+    return {hands: [], moods: {ok: 0, fast: 0, repeat: 0}};
+  }
+  function savePulseState(ps){
+    try {
+      if(typeof localStorage !== "undefined") localStorage.setItem(PULSE_KEY, JSON.stringify(ps));
+    } catch(e){}
+    return ps;
+  }
+  function raiseHand(nickname, topic, pulseObj){
+    var ps = pulseObj || loadPulseState();
+    var nick = trim(nickname) || "匿名同学";
+    var exists = ps.hands.some(function(h){ return h.nickname === nick && !h.resolved; });
+    if(!exists){
+      ps.hands.push({
+        id: "H" + Date.now() + "_" + (ps.hands.length + 1),
+        nickname: nick,
+        topic: trim(topic).slice(0, 80) || "请求发言提问",
+        created_at: new Date().toISOString(),
+        resolved: false
+      });
+    }
+    if(!pulseObj) savePulseState(ps);
+    return ps;
+  }
+  function resolveHand(handId, pulseObj){
+    var ps = pulseObj || loadPulseState();
+    ps.hands.forEach(function(h){ if(h.id === handId) h.resolved = true; });
+    if(!pulseObj) savePulseState(ps);
+    return ps;
+  }
+  function submitMood(moodType, pulseObj){
+    var ps = pulseObj || loadPulseState();
+    if(moodType === "ok" || moodType === "fast" || moodType === "repeat"){
+      ps.moods[moodType] = (ps.moods[moodType] || 0) + 1;
+    }
+    if(!pulseObj) savePulseState(ps);
+    return ps;
+  }
+  function summarizeMood(moods){
+    var m = moods || {ok: 0, fast: 0, repeat: 0};
+    var ok = m.ok || 0, fast = m.fast || 0, repeat = m.repeat || 0;
+    var total = ok + fast + repeat;
+    var okPct = total ? Number((ok * 100 / total).toFixed(1)) : 0;
+    var fastPct = total ? Number((fast * 100 / total).toFixed(1)) : 0;
+    var repeatPct = total ? Number((repeat * 100 / total).toFixed(1)) : 0;
+    var needSlowDown = total > 0 && ((fast + repeat) * 100 / total) >= 35;
+    var advice = !total ? "暂无节奏反馈，学生可随时点击下方按钮反馈听课状态。"
+      : (needSlowDown ? "超过 35% 的反馈认为节奏偏快或需重讲，建议放慢语速并补充示例。"
+      : "课堂理解度良好（" + okPct + "% 听懂了），可按当前节奏推进。");
+    return {total: total, ok: ok, fast: fast, repeat: repeat, okPct: okPct, fastPct: fastPct, repeatPct: repeatPct, needSlowDown: needSlowDown, advice: advice};
+  }
+
+  /* ---------------- [拓展 5] 学生个人学情成绩单与 CSV 导出 ---------------- */
+  function buildStudentScorecard(rosterObj, questions, answersByQid, qMeta){
+    var students = (rosterObj && rosterObj.学生) ? rosterObj.学生 : [];
+    var byName = {};
+    students.forEach(function(s){
+      var n = trim(s.姓名);
+      if(n) byName[n] = {sid: s.学号 || "", name: n, status: trim(s.状态 || "在勤"), answered: 0, correct: 0};
+    });
+    (questions || []).forEach(function(q){
+      var qidStr = String(q.id);
+      var rows = (answersByQid && answersByQid[qidStr]) ? answersByQid[qidStr] : [];
+      var meta = (qMeta && qMeta[qidStr]) ? qMeta[qidStr] : null;
+      var ansIdx = (meta && typeof meta.answer_index === "number") ? meta.answer_index : (typeof q.answer_index === "number" ? q.answer_index : null);
+      var st = computeAnswerStats(rows, ansIdx);
+      st.dedupRows.forEach(function(r){
+        var nick = trim(r.display_name || "匿名") || "匿名";
+        if(!byName[nick]) byName[nick] = {sid: "-", name: nick, status: "旁听/未在册", answered: 0, correct: 0};
+        byName[nick].answered++;
+        if(ansIdx !== null && r.choice === ansIdx) byName[nick].correct++;
+      });
+    });
+    return Object.keys(byName).map(function(k){
+      var u = byName[k];
+      u.accuracy = u.answered ? Number((u.correct * 100 / u.answered).toFixed(1)) : 0;
+      return u;
+    }).sort(function(a, b){ return b.accuracy - a.accuracy || b.answered - a.answered; });
+  }
+  function buildScorecardCsv(cards){
+    var lines = ["﻿学号,姓名,考勤状态,作答题数,答对题数,个人正确率(%)"];
+    (cards || []).forEach(function(c){
+      lines.push([maskStudentId(c.sid), '"' + String(c.name || "").replace(/"/g, '""') + '"', c.status, c.answered, c.correct, c.accuracy].join(","));
+    });
+    return lines.join("\r\n");
+  }
+
   /* ---------------- 本地目录写入（保留 v1.0 能力） ---------------- */
   function openDb(){
     return new Promise(function(resolve, reject){
@@ -957,6 +1056,7 @@
       '<div class="cf-tools" id="cfTools" hidden>' +
         '<button type="button" class="cf-tool" data-cf="roster"><span class="cf-ico">名</span><span>名单</span></button>' +
         '<button type="button" class="cf-tool" data-cf="live"><span class="cf-ico">互</span><span>互动</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="pulse"><span class="cf-ico">脉</span><span>脉搏</span></button>' +
         '<button type="button" class="cf-tool" data-cf="danmaku" aria-pressed="false"><span class="cf-ico">弹</span><span>弹幕</span></button>' +
         '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button>' +
         '<button type="button" class="cf-tool" data-cf="export" title="归档过程化课堂数据到 GitHub"><span class="cf-ico">云</span><span>入仓</span></button>' +
@@ -988,7 +1088,8 @@
       if(!btn) return;
       var action = btn.getAttribute("data-cf");
       if(action === "roster"){ hasRoster() ? openRoster() : openImport(); }
-      else if(action === "live") openLiveEntry();
+      else if(action === "live") openLivePanel();
+      else if(action === "pulse") openPulsePanel();
       else if(action === "danmaku") toggleDanmaku(btn);
       else if(action === "practice") openPractice();
       else if(action === "export") openUploadModal();
@@ -1072,6 +1173,7 @@
       }
       else if(a === "liveDashboard") openDashboard();
       else if(a === "liveHistory") openArchiveHistory();
+      else if(a === "livePulse") openPulsePanel();
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "rollCall") openRollCallModal();
@@ -1737,10 +1839,24 @@
             return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(it.label) + '</span><span class="cf-dm-text">' +
               esc(it.stem.slice(0, 32)) + ' · ' + it.total + '人 · ' + (it.accuracy !== null ? (it.accuracy + "%") : "未评分") + '</span></div>';
           }).join("") : '<div class="cf-empty">尚未发布随堂题目</div>') + '</div>';
+        var scorecards = buildStudentScorecard(state.roster, qs, map, state.questionMeta);
+        body += '<h4 class="cf-h4">学生个人学情成绩单（前 12 名）</h4>' +
+          (scorecards.length ? '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>姓名</th><th>考勤</th><th>已答</th><th>答对</th><th>正确率</th></tr></thead><tbody>' +
+            scorecards.slice(0, 12).map(function(c){
+              return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.status) + '</td><td>' + c.answered + '</td><td>' + c.correct + '</td><td><b>' + c.accuracy + '%</b></td></tr>';
+            }).join("") + '</tbody></table></div>' : '<div class="cf-empty">暂无学生成绩记录</div>');
         var foot =
           '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
+          (scorecards.length ? '<button type="button" class="cf-btn ghost" id="cfExportScoreCsv">导出成绩单 CSV</button>' : "") +
           '<button type="button" class="cf-btn" data-cf-modal="save">一键归档本节数据</button>';
         openModal("教师端学情驾驶舱", body, foot);
+        var scBtn = byId("cfExportScoreCsv");
+        if(scBtn){
+          scBtn.addEventListener("click", function(){
+            downloadText("classroom-scorecard.csv", buildScorecardCsv(scorecards), "text/csv;charset=utf-8");
+            toast("已导出全班学情成绩单 CSV");
+          });
+        }
       });
     }).catch(function(err){ toast(err.message, "warn"); });
   }
@@ -1782,6 +1898,164 @@
         }
       });
     }
+  }
+
+  /* ---------------- [拓展 4 UI] 课堂脉搏：举手排队与节奏反馈 ---------------- */
+  function openPulsePanel(){
+    var ps = loadPulseState();
+    var sum = summarizeMood(ps.moods);
+    var activeHands = ps.hands.filter(function(h){ return !h.resolved; });
+    var barHtml = sum.total ? (
+      '<div style="display:flex;height:14px;border-radius:999px;overflow:hidden;background:#e2e8f0;margin:8px 0;">' +
+        '<div style="width:' + sum.okPct + '%;background:#10b981;" title="听懂了"></div>' +
+        '<div style="width:' + sum.fastPct + '%;background:#f59e0b;" title="有点快"></div>' +
+        '<div style="width:' + sum.repeatPct + '%;background:#ef4444;" title="再讲一遍"></div>' +
+      '</div>'
+    ) : '<div style="height:10px;border-radius:999px;background:#e2e8f0;margin:8px 0;"></div>';
+    var body =
+      '<h4 class="cf-h4">课堂听课节奏反馈（共 ' + sum.total + ' 票）</h4>' +
+      barHtml +
+      '<div class="cf-stats">' +
+        '<span class="cf-stat">听懂了 <b>' + sum.ok + '</b>（' + sum.okPct + '%）</span>' +
+        '<span class="cf-stat">有点快 <b>' + sum.fast + '</b>（' + sum.fastPct + '%）</span>' +
+        '<span class="cf-stat">再讲一遍 <b>' + sum.repeat + '</b>（' + sum.repeatPct + '%）</span>' +
+      '</div>' +
+      '<div class="cf-ok" style="margin:8px 0;' + (sum.needSlowDown ? 'background:#fef2f2;border-color:#fecaca;color:#991b1b;' : '') + '"><b>节奏诊断：</b>' + esc(sum.advice) + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;">' +
+        '<button type="button" class="cf-btn ghost" data-pulse-mood="ok">👍 听懂了</button>' +
+        '<button type="button" class="cf-btn ghost" data-pulse-mood="fast">⚡ 有点快</button>' +
+        '<button type="button" class="cf-btn ghost" data-pulse-mood="repeat">🔁 再讲一遍</button>' +
+      '</div>' +
+      '<h4 class="cf-h4">举手提问队列（待解答 ' + activeHands.length + ' 人）</h4>' +
+      '<div style="display:flex;gap:8px;margin:8px 0;">' +
+        '<input id="cfHandTopic" type="text" maxlength="80" placeholder="输入想提问的知识点（选填）" style="flex:1;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;">' +
+        '<button type="button" class="cf-btn" id="cfRaiseHandBtn">✋ 举手排队</button>' +
+      '</div>' +
+      '<div class="cf-live-list">' + (activeHands.length ? activeHands.map(function(h, idx){
+        return '<div class="cf-dm-row"><span class="cf-dm-nick">#' + (idx + 1) + ' ' + esc(h.nickname) + '</span>' +
+          '<span class="cf-dm-text">' + esc(h.topic) + '</span>' +
+          '<button type="button" class="cf-btn ghost" data-resolve-hand="' + esc(h.id) + '">已解答</button></div>';
+      }).join("") : '<div class="cf-empty">当前无人举手，欢迎点击上方按钮举手排队。</div>') + '</div>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" id="cfResetPulseBtn">清空本节脉搏</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("课堂脉搏 · 举手与节奏反馈", body, foot);
+    var mb = state.modal && state.modal.querySelector(".cf-modal-body");
+    if(mb){
+      mb.addEventListener("click", function(e){
+        var mBtn = e.target.closest ? e.target.closest("[data-pulse-mood]") : null;
+        if(mBtn){
+          submitMood(mBtn.getAttribute("data-pulse-mood"));
+          toast("已记录课堂节奏反馈");
+          openPulsePanel();
+          return;
+        }
+        var rBtn = e.target.closest ? e.target.closest("[data-resolve-hand]") : null;
+        if(rBtn){
+          resolveHand(rBtn.getAttribute("data-resolve-hand"));
+          toast("已标记该同学提问为已解答");
+          openPulsePanel();
+        }
+      });
+    }
+    var rhBtn = byId("cfRaiseHandBtn");
+    if(rhBtn){
+      rhBtn.addEventListener("click", function(){
+        var id = liveIdentity();
+        var nick = (id && id.nickname) || "课堂同学";
+        var topic = byId("cfHandTopic") ? byId("cfHandTopic").value : "";
+        raiseHand(nick, topic);
+        toast("已加入举手排队队列");
+        openPulsePanel();
+      });
+    }
+    var rstBtn = byId("cfResetPulseBtn");
+    if(rstBtn){
+      rstBtn.addEventListener("click", function(){
+        savePulseState({hands: [], moods: {ok: 0, fast: 0, repeat: 0}});
+        toast("已重置课堂脉搏记录");
+        openPulsePanel();
+      });
+    }
+  }
+
+  /* ---------------- 一键载入演示课堂数据（方便现场零配置演示） ---------------- */
+  function seedDemoClassroom(){
+    if(!hasCloud()) return Promise.reject(new Error("云端模块未加载"));
+    cloud().enableMockMode(true);
+    cloud().resetMockDb();
+    state.roster = {
+      课程: "信息系统分析与设计",
+      更新日期: todayStr(),
+      学生: [
+        {学号: "2541403006", 姓名: "俞楷锋", 专业: "信息资源管理", 状态: "在勤"},
+        {学号: "2541403011", 姓名: "林清雅", 专业: "信息资源管理", 状态: "在勤"},
+        {学号: "2541403012", 姓名: "周明远", 专业: "信息管理与信息系统", 状态: "在勤"},
+        {学号: "2541403013", 姓名: "陈思涵", 专业: "信息资源管理", 状态: "在勤"},
+        {学号: "2541403014", 姓名: "陆景川", 专业: "数据科学", 状态: "在勤"},
+        {学号: "2541403015", 姓名: "许嘉宁", 专业: "信息资源管理", 状态: "请假"},
+        {学号: "2541403016", 姓名: "宋知夏", 专业: "档案学", 状态: "缺勤"},
+        {学号: "2541403017", 姓名: "顾言深", 专业: "信息资源管理", 状态: "在勤"}
+      ]
+    };
+    saveLocal();
+    cloud().setIdentity("teacher", "ISAD-DEMO", "丁老师");
+    return cloud().sendDanmaku("欢迎来到信息系统分析与设计演示课堂！")
+      .then(function(){ return cloud().sendDanmaku("老师，列级权限和 RLS 的区别能再举个例子吗？"); })
+      .then(function(){
+        return cloud().publishQuestion({
+          stem: "需求分析阶段的核心交付物是什么？",
+          options: ["需求规格说明书（SRS）", "部署脚本", "硬件采购清单", "运维值班表"],
+          answer_index: 0,
+          duration_sec: 60
+        });
+      })
+      .then(function(r1){
+        var q1 = r1[0].id;
+        state.questionMeta[String(q1)] = {answer_index: 0, stem: r1[0].stem, options: parseOptions(r1[0].options), duration_sec: 60, deadline_at: r1[0].deadline_at};
+        return cloud().publishQuestion({
+          stem: "为防止学生端读取测验标准答案，应采用哪种数据库保护措施？",
+          options: ["前端隐藏按钮", "列级权限隔离 answer_index", "注释掉 HTML", "修改字体颜色"],
+          answer_index: 1,
+          duration_sec: 90
+        }).then(function(r2){
+          var q2 = r2[0].id;
+          state.questionMeta[String(q2)] = {answer_index: 1, stem: r2[0].stem, options: parseOptions(r2[0].options), duration_sec: 90, deadline_at: r2[0].deadline_at};
+          saveQMeta();
+          var demoAns = [
+            {nick: "俞楷锋", q1: 0, q2: 1},
+            {nick: "林清雅", q1: 0, q2: 1},
+            {nick: "周明远", q1: 0, q2: 0},
+            {nick: "陈思涵", q1: 0, q2: 2},
+            {nick: "陆景川", q1: 1, q2: 0},
+            {nick: "顾言深", q1: 0, q2: 1}
+          ];
+          var chain = Promise.resolve();
+          demoAns.forEach(function(a){
+            chain = chain.then(function(){
+              cloud().setIdentity("student", "ISAD-DEMO", a.nick);
+              return cloud().submitAnswer(q1, a.q1).then(function(){
+                return cloud().submitAnswer(q2, a.q2);
+              });
+            });
+          });
+          return chain.then(function(){
+            cloud().setIdentity("teacher", "ISAD-DEMO", "丁老师");
+            savePulseState({
+              hands: [
+                {id: "H_DEMO_1", nickname: "林清雅", topic: "ER 图外键约束在 Supabase 中如何建索引？", created_at: new Date().toISOString(), resolved: false},
+                {id: "H_DEMO_2", nickname: "周明远", topic: "GitHub Contents API 409 冲突怎么自动处理？", created_at: new Date().toISOString(), resolved: false}
+              ],
+              moods: {ok: 14, fast: 4, repeat: 2}
+            });
+            return cloud().exportRoomSnapshot().then(function(snap){
+              buildArchiveBundle(snap, true);
+              startLiveSync();
+              return {room: "ISAD-DEMO", students: state.roster.学生.length, questions: 2};
+            });
+          });
+        });
+      });
   }
 
   function openStudentPanel(id){
@@ -1987,6 +2261,22 @@
     saveArchiveHistory: saveArchiveHistory,
     loadArchiveHistory: loadArchiveHistory,
     searchArchiveHistory: searchArchiveHistory,
+    raiseHand: raiseHand,
+    resolveHand: resolveHand,
+    submitMood: submitMood,
+    summarizeMood: summarizeMood,
+    buildStudentScorecard: buildStudentScorecard,
+    buildScorecardCsv: buildScorecardCsv,
+    seedDemoClassroom: seedDemoClassroom,
+    openRoster: function(){ return hasRoster() ? openRoster() : openImport(); },
+    openImport: openImport,
+    openLive: openLivePanel,
+    openDashboard: openDashboard,
+    openArchiveHistory: openArchiveHistory,
+    openPulsePanel: openPulsePanel,
+    openUpload: openUploadModal,
+    openPractice: openPractice,
+    toggleDanmaku: toggleDanmaku,
     rosterJson: rosterJson,
     getRoster: function(){ return state.roster; }
   };
