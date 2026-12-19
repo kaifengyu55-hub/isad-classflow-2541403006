@@ -113,3 +113,7 @@ node --check classflow.js && node --check classflow-cloud.js && node test-classf
 
 ## 课堂增强版
 本地程序支持放映与图片课件、实时节奏和举手、题库与倒计时、状态过滤和可复现点名、成绩分析及分级归档。兼容历史 SQLite。npm run verify 包含模拟 GitHub 提交，不访问生产课堂。Windows 升级验证见 upgrade-test.ps1。
+
+## 2026-12-19 · 现场核验工具
+- 为区分模拟通过与现场通过，新增现场核验.html、考试交付指南.md、exam-check.js，更新 D6、D8 与验证输出。
+- 影响仅限演示与校验材料，原课堂入口与数据库结构不变。回退时使用 f63319d 的材料，先另存已导出的记录。

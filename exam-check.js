@@ -1,0 +1,12 @@
+import {JSDOM} from 'jsdom';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+let blob;
+const {window:w}=new JSDOM(readFileSync('现场核验.html','utf8'),{runScripts:'dangerously',beforeParse(w){w.Blob=Blob;w.URL.createObjectURL=b=>{blob=b;return 'blob:test'};w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=()=>{}}});
+const d=w.document;
+assert.equal(d.querySelectorAll('article').length,7);
+const s=d.querySelector('select');s.value='通过';s.dispatchEvent(new w.Event('input',{bubbles:true}));
+assert.equal(d.querySelector('progress').value,0);
+d.querySelector('#save').click();assert(!(await blob.text()).includes('通过'));
+d.querySelector('input').value='两人';s.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(d.querySelector('progress').value,1);
+d.querySelector('#save').click();assert((await blob.text()).includes('通过\n两人'));w.close();console.log('PASS 7 steps, evidence gate and Markdown export');

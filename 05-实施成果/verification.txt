@@ -1,12 +1,12 @@
 
 > diandao@1.0.0 verify
-> npm test && npm run build && node lan-test.js && node ui-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js
+> npm test && npm run build && node lan-test.js && node pro-test.js && node ui-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js
 
 
 > diandao@1.0.0 test
 > node --test test.js
 
-✔ test.js (436.562981ms)
+✔ test.js (201.4702ms)
 ℹ tests 1
 ℹ suites 0
 ℹ pass 1
@@ -14,7 +14,7 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 459.928603
+ℹ duration_ms 211.2028
 
 > diandao@1.0.0 build
 > node build.js
@@ -22,7 +22,9 @@
 PASS 01-03 QR decode, student HTTP page, short URL redirect
 PASS 04-06 roster, duplicate rejection, teacher isolation
 PASS 07-12 expired link, answer privacy, duplicate answer, reveal, fair calls, 1/2 correct
+PASS 20 votes, queue, attendance exclusion, Mulberry32, 100 questions, server deadlines, archive and mock GitHub commit
 PASS teacher/student DOM, empty state, option rates, quiz CSV, score report
+PASS pace warning, hand queue, image PPTX, projection, bank push, countdown, SVG
 === ClassFlow v2.0 自动化测试开始 ===
 [PASS] TC-01 A1 名单解析与缺失专业自动补全「未填写」
 [PASS] TC-02 A1 重复学号检测与非法学号（非 8-12 位数字）行号提示
