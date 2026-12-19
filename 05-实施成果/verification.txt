@@ -6,7 +6,7 @@
 > diandao@1.0.0 test
 > node --test test.js
 
-✔ test.js (201.4702ms)
+✔ test.js (194.6139ms)
 ℹ tests 1
 ℹ suites 0
 ℹ pass 1
@@ -14,16 +14,18 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 211.2028
+ℹ duration_ms 202.1088
 
 > diandao@1.0.0 build
 > node build.js
 
 PASS 01-03 QR decode, student HTTP page, short URL redirect
 PASS 04-06 roster, duplicate rejection, teacher isolation
+PASS danmaku permissions, pause, hide, resume
 PASS 07-12 expired link, answer privacy, duplicate answer, reveal, fair calls, 1/2 correct
 PASS 20 votes, queue, attendance exclusion, Mulberry32, 100 questions, server deadlines, archive and mock GitHub commit
 PASS teacher/student DOM, empty state, option rates, quiz CSV, score report
+PASS student danmaku, safe wall, moderation
 PASS pace warning, hand queue, image PPTX, projection, bank push, countdown, SVG
 === ClassFlow v2.0 自动化测试开始 ===
 [PASS] TC-01 A1 名单解析与缺失专业自动补全「未填写」

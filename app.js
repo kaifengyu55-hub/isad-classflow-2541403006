@@ -217,7 +217,18 @@ export default {
         JSON.stringify(value),
         now,
       );
+    if (op === "pauseChat" || op === "resumeChat" || op === "hideChat") {
+      if (!teacher) return bad("仅教师可以管理弹幕", 403);
+      if (op === "hideChat") {
+        if (!valid(uid, 64) || !(await sql("SELECT 1 FROM events WHERE id=? AND kind='chat' AND uid=?", id, uid).first()))
+          return bad("找不到弹幕", 404);
+        await add("hiddenChat", true, "", uid);
+      } else await add("chatGate", op === "pauseChat");
+      return out(true);
+    }
     if (op === "chat" && valid(message, 160)) {
+      const gate = await sql("SELECT val FROM events WHERE id=? AND kind='chatGate' ORDER BY rowid DESC LIMIT 1", id).first();
+      if (gate?.val === "true") return bad("教师已暂停弹幕", 403);
       if (
         await sql(
           "SELECT 1 FROM events WHERE id=? AND kind='chat' AND num=? AND ts>?",
@@ -391,8 +402,10 @@ export default {
           : { mine: responses.find((e) => e.num === num)?.val }),
       };
     });
+    const hidden = new Set(es.filter(e => e.kind === "hiddenChat").map(e => e.uid));
+    const chatPaused = latest("chatGate").get("") === true;
     const chat = es
-      .filter((e) => e.kind === "chat")
+      .filter((e) => e.kind === "chat" && !hidden.has(e.uid))
       .slice(-80)
       .map((e) => ({
         text: e.val,
@@ -409,7 +422,7 @@ export default {
     if (!teacher)
       return out({
         ...info,
-        chat,
+        chatPaused, chat,
         quizzes,
         vote: votes.get(num),
         raised: hands.some((h) => h.num === num),
@@ -420,7 +433,7 @@ export default {
       m = QR.create(link).modules;
     return out({
       ...info,
-      chat,
+      chatPaused, chat,
       quizzes,
       calls,
       rows,

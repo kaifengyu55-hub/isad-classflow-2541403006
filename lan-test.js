@@ -97,6 +97,17 @@ try {
   await post("call", t);
   await post("call", t);
   await post("chat", { ...students[1], message: "模拟提问" });
+  const mid = (await state()).chat[0].uid;
+  await post("hideChat", {...students[0],uid:mid},403);
+  await post("pauseChat", students[0],403);
+  await post("pauseChat", t);
+  assert.equal((await state()).chatPaused,true);
+  await post("chat",{...students[0],message:"暂停测试"},403);
+  await post("hideChat",{...t,uid:mid});
+  assert.equal((await post("state",students[0])).chat.length,0);
+  await post("resumeChat",t);
+  await post("chat",{...students[0],message:"模拟提问"});
+  console.log("PASS danmaku permissions, pause, hide, resume");
   await post("finish", t);
   const f = await state();
   assert.notEqual(f.calls[0].num, f.calls[1].num);

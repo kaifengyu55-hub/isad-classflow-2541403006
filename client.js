@@ -330,8 +330,8 @@ export default function client(extras) {
         "</div>";
     $("tabs").innerHTML = (
       teacher
-        ? ["考勤", "课件", "脉搏", "题库", "答题", "点名", "讨论", "报告"]
-        : ["答题", "脉搏", "讨论", "错题本"]
+        ? ["考勤", "课件", "脉搏", "题库", "答题", "点名", "弹幕", "报告"]
+        : ["答题", "脉搏", "弹幕", "错题本"]
     )
       .map(
         (x) =>
@@ -463,13 +463,14 @@ export default function client(extras) {
     }
     if (tab === "答题" && teacher && quizzes.length)
       panel = action("quizCSV", "导出逐题统计 CSV", "wide") + panel;
-    if (tab === "讨论") {
+    if (tab === "弹幕") {
       if (!finished)
         form =
-          '<form class=card id=chat><input id=message required maxlength=160 placeholder="发送课堂提问或讨论"><button class=blue>发送</button></form>';
+          '<form class=card id=chat><label for=message>发弹幕 · 最多 160 字，每 2 秒一条</label><input id=message required maxlength=160 placeholder="输入问题或想法，按回车发送"><button class=blue>发送弹幕</button></form>';
       panel = card(
-        "课堂讨论",
-        d.chat
+        "课堂弹幕 · " + d.chat.length + (d.chatPaused ? " · 已暂停" : ""),
+        (teacher ? action("wall","投屏弹幕墙","blue") + (finished ? "" : action(d.chatPaused ? "resumeChat" : "pauseChat", d.chatPaused ? "恢复发送" : "暂停发送")) : "<small>投屏不显示姓名，教师可查看发言人。</small>") +
+        (d.chat
           .slice()
           .reverse()
           .map(
@@ -478,11 +479,11 @@ export default function client(extras) {
               esc(x.by) +
               " · " +
               clock(x.ts) +
-              "</small><div>" +
+              "</small>" + (teacher && !finished ? '<button class="cfHide" data-op="hideChat" data-uid="'+esc(x.uid)+'">隐藏</button>' : "") + "<div style='overflow-wrap:anywhere'>" +
               esc(x.text) +
               "</div></div>",
           )
-          .join("") || empty("还没有发言"),
+          .join("") || empty("还没有弹幕，来发第一条吧")),
       );
     }
     if (tab === "报告") {
@@ -535,6 +536,11 @@ export default function client(extras) {
       $("formArea").innerHTML = form;
       $("formArea").dataset.template = form;
     }
+    if ($("message")) {
+      $("message").disabled = $("chat").querySelector("button").disabled = d.chatPaused;
+      $("message").placeholder = d.chatPaused ? "教师已暂停弹幕" : "输入问题或想法，按回车发送";
+    }
+    if ($("cfWall")?.hasAttribute("open")) refreshWall();
     const keepSearch =
       tab === "题库" &&
       document.activeElement === $("searchBank") &&
@@ -627,6 +633,30 @@ export default function client(extras) {
       prompt("复制链接", x);
     }
   }
+  function refreshWall() {
+    const wall = $("cfWall");
+    wall.querySelector("strong").textContent = data.finished ? "课堂已结束" : data.chatPaused ? "已暂停发送" : "讨论中";
+    const list = wall.querySelector("section");
+    const recent = data.chat.slice(-12).reverse();
+    const signature = JSON.stringify(recent.map(x=>x.uid));
+    if (list.dataset.signature === signature) return;
+    list.dataset.signature = signature;
+    list.innerHTML = recent.map(x=>"<article>"+esc(x.text)+"</article>").join("") || "<p>在学生端打开「弹幕」，发送第一条消息</p>";
+  }
+  function openWall() {
+    const wall = document.createElement("dialog");
+    wall.id = "cfWall";
+    wall.innerHTML = '<form method="dialog"><button>退出投屏</button></form><strong></strong><h1>课堂弹幕</h1><section aria-live="polite"></section>';
+    wall.onclose = () => wall.remove();
+    document.body.append(wall);
+    refreshWall();
+    if (wall.showModal) wall.showModal();
+    else {
+      wall.setAttribute("open","");
+      wall.style.cssText = "display:block;position:fixed;inset:0;z-index:9999";
+    }
+    wall.querySelector("button").onclick = e => { e.preventDefault(); wall.remove(); };
+  }
   async function send(op, args = {}) {
     if (pending) return;
     pending = true;
@@ -678,6 +708,9 @@ export default function client(extras) {
     }
     if (choice != null) return send("answer", { uid, choice: +choice });
     if (!op) return;
+    if (op === "wall") return openWall();
+    if (op === "pauseChat" || op === "resumeChat") return send(op);
+    if (op === "hideChat") return send(op, { uid });
     if (op === "copy") return copy(data.link);
     if (op === "screen") {
       draw($("large"));

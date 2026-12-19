@@ -16,6 +16,10 @@ export default `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name
 #questionLive h2{font-size:1.2em}#fly div{position:absolute;left:100%;white-space:nowrap;animation:drift 10s linear forwards;text-shadow:1px 2px 5px black;font-size:clamp(20px,2.3vw,44px);font-weight:bold;pointer-events:none}
 @keyframes drift{to{transform:translateX(calc(-100vw - 100%))}}
 #msg{z-index:50}.tabs button{padding-inline:10px}.record select{font-size:14px}#quick{margin-bottom:12px}
+#cfWall{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:5vh 6vw;border:none;border-radius:0;background:radial-gradient(ellipse at top left,#153955,#091328 70%);color:white;overflow:auto}
+#cfWall form,.cfHide{float:right}#cfWall strong{color:#6ee7cd}#cfWall h1{font-size:clamp(26px,4vw,58px);margin:0 0 3vh;color:white}
+#cfWall section{display:grid;gap:14px}#cfWall article{overflow-wrap:anywhere;padding:16px 24px;background:#ffffff14;border-left:5px solid #818cf8;border-radius:12px;font-size:clamp(22px,2.5vw,42px)}
+#cfWall article:first-child{background:#11675f;border-color:#67e8cf}#chat input{margin:10px 0}.cfHide{padding:6px 14px}
 </style>
 <header><nav><strong><svg width="38" height="38" viewBox="0 0 40 40"><rect width="38" height="38" rx="12" fill="#315be8"/><path d="M8 15L19 9L31 15L19 21Z M11 21L19 26L28 21" stroke="white" stroke-width="2.6" fill="none" stroke-linejoin="round"/></svg> Class<em>Flow</em> 云课堂</strong><span id=role class=pill>教师工作台</span></nav></header>
 <div id=msg role=alert></div><main><div id=home></div><div id=room hidden><div class=row><button id=back>全部课堂</button><span id=status></span><button id=finish class=warn>结束课堂</button></div><h1 id=title style="margin-top:18px"></h1><div id=notice></div><div id=stats></div><div class=tabs id=tabs></div><div id=formArea></div><div id=panel></div></div></main>

@@ -53,7 +53,7 @@ export default function extras({
     "<span id=pageNo></span>" +
     btn("next", "下一页") +
     btn("qr", "签到码") +
-    btn("fly", "弹幕开关") +
+    btn("fly", "弹幕 · 开") +
     btn("publish", "发题 60 秒", "blue") +
     btn("speed", "快答 30 秒") +
     btn("exit", "退出") +
@@ -117,6 +117,9 @@ export default function extras({
   function tick(d) {
     offset = d.now - Date.now();
     if (stage.hidden) return;
+    const visible = new Set(d.chat.map(m => m.uid));
+    for (const el of [...$("fly").children])
+      if (!visible.has(el.dataset.uid)) el.remove();
     const p = pulse(d);
     $("livePulse").textContent =
       (p.warning ? "请减速 · " : "") +
@@ -129,6 +132,7 @@ export default function extras({
       seen.add(m.uid);
       if (!flying || d.now - m.ts > 15000) continue;
       const item = document.createElement("div");
+      item.dataset.uid = m.uid;
       item.textContent = m.text;
       item.style.top = 5 + (seen.size % 7) * 10 + "%";
       $("fly").append(item);
@@ -552,6 +556,8 @@ export default function extras({
       if (op === "fly") {
         flying = !flying;
         $("fly").hidden = !flying;
+        if (!flying) $("fly").replaceChildren();
+        e.target.closest("button").textContent = flying ? "弹幕 · 开" : "弹幕 · 关";
       }
       if (op === "stop") await send("stop", { uid: get().quizzes.at(-1).uid });
       if (op === "pick") {

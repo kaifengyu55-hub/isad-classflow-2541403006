@@ -3473,7 +3473,7 @@ function extras({
   const stage = document.createElement("section");
   stage.id = "stage";
   stage.hidden = true;
-  stage.innerHTML = '<div id="slide"></div><div id="fly"></div><aside id="projection" hidden><canvas id="projectQR"></canvas><div id="projectLink"></div></aside><article id="questionLive" hidden></article><div id="tools">' + btn("prev", "上一页") + "<span id=pageNo></span>" + btn("next", "下一页") + btn("qr", "签到码") + btn("fly", "弹幕开关") + btn("publish", "发题 60 秒", "blue") + btn("speed", "快答 30 秒") + btn("exit", "退出") + '<span id="livePulse"></span></div>';
+  stage.innerHTML = '<div id="slide"></div><div id="fly"></div><aside id="projection" hidden><canvas id="projectQR"></canvas><div id="projectLink"></div></aside><article id="questionLive" hidden></article><div id="tools">' + btn("prev", "上一页") + "<span id=pageNo></span>" + btn("next", "下一页") + btn("qr", "签到码") + btn("fly", "弹幕 · 开") + btn("publish", "发题 60 秒", "blue") + btn("speed", "快答 30 秒") + btn("exit", "退出") + '<span id="livePulse"></span></div>';
   document.body.append(stage);
   const lookup = (n) => esc(
     get().rows.find((r) => r.num === n)?.name || get().roster.find((r) => r.num === n)?.name
@@ -3518,6 +3518,9 @@ function extras({
   function tick(d) {
     offset = d.now - Date.now();
     if (stage.hidden) return;
+    const visible = new Set(d.chat.map((m) => m.uid));
+    for (const el of [...$("fly").children])
+      if (!visible.has(el.dataset.uid)) el.remove();
     const p = pulse(d);
     $("livePulse").textContent = (p.warning ? "请减速 · " : "") + "举手 " + d.hands.length + " · 到场 " + d.rows.length;
     for (const m of d.chat) {
@@ -3525,6 +3528,7 @@ function extras({
       seen.add(m.uid);
       if (!flying || d.now - m.ts > 15e3) continue;
       const item = document.createElement("div");
+      item.dataset.uid = m.uid;
       item.textContent = m.text;
       item.style.top = 5 + seen.size % 7 * 10 + "%";
       $("fly").append(item);
@@ -3733,6 +3737,8 @@ function extras({
       if (op === "fly") {
         flying = !flying;
         $("fly").hidden = !flying;
+        if (!flying) $("fly").replaceChildren();
+        e.target.closest("button").textContent = flying ? "弹幕 · 开" : "弹幕 · 关";
       }
       if (op === "stop") await send("stop", { uid: get().quizzes.at(-1).uid });
       if (op === "pick") {
@@ -4107,7 +4113,7 @@ function client(extras2) {
     ) : "";
     if (teacher)
       $("stats").innerHTML = '<div class="card row">' + stat("已签到", rows.length) + stat("未签到", roster.length ? roster.length - rows.length : "—") + stat("随堂题", quizzes.length) + stat("点名次数", calls.length) + "</div>";
-    $("tabs").innerHTML = (teacher ? ["考勤", "课件", "脉搏", "题库", "答题", "点名", "讨论", "报告"] : ["答题", "脉搏", "讨论", "错题本"]).map(
+    $("tabs").innerHTML = (teacher ? ["考勤", "课件", "脉搏", "题库", "答题", "点名", "弹幕", "报告"] : ["答题", "脉搏", "弹幕", "错题本"]).map(
       (x) => `<button data-tab="${x}" class="${tab === x ? "active" : ""}">${x}${open && x === "答题" ? " · 进行中" : ""}</button>`
     ).join("");
     let panel = "", form = "";
@@ -4162,14 +4168,14 @@ function client(extras2) {
     }
     if (tab === "答题" && teacher && quizzes.length)
       panel = action("quizCSV", "导出逐题统计 CSV", "wide") + panel;
-    if (tab === "讨论") {
+    if (tab === "弹幕") {
       if (!finished)
-        form = '<form class=card id=chat><input id=message required maxlength=160 placeholder="发送课堂提问或讨论"><button class=blue>发送</button></form>';
+        form = '<form class=card id=chat><label for=message>发弹幕 · 最多 160 字，每 2 秒一条</label><input id=message required maxlength=160 placeholder="输入问题或想法，按回车发送"><button class=blue>发送弹幕</button></form>';
       panel = card(
-        "课堂讨论",
-        d.chat.slice().reverse().map(
-          (x) => "<div class=record><small>" + esc(x.by) + " · " + clock(x.ts) + "</small><div>" + esc(x.text) + "</div></div>"
-        ).join("") || empty("还没有发言")
+        "课堂弹幕 · " + d.chat.length + (d.chatPaused ? " · 已暂停" : ""),
+        (teacher ? action("wall", "投屏弹幕墙", "blue") + (finished ? "" : action(d.chatPaused ? "resumeChat" : "pauseChat", d.chatPaused ? "恢复发送" : "暂停发送")) : "<small>投屏不显示姓名，教师可查看发言人。</small>") + (d.chat.slice().reverse().map(
+          (x) => "<div class=record><small>" + esc(x.by) + " · " + clock(x.ts) + "</small>" + (teacher && !finished ? '<button class="cfHide" data-op="hideChat" data-uid="' + esc(x.uid) + '">隐藏</button>' : "") + "<div style='overflow-wrap:anywhere'>" + esc(x.text) + "</div></div>"
+        ).join("") || empty("还没有弹幕，来发第一条吧"))
       );
     }
     if (tab === "报告") {
@@ -4194,6 +4200,11 @@ function client(extras2) {
       $("formArea").innerHTML = form;
       $("formArea").dataset.template = form;
     }
+    if ($("message")) {
+      $("message").disabled = $("chat").querySelector("button").disabled = d.chatPaused;
+      $("message").placeholder = d.chatPaused ? "教师已暂停弹幕" : "输入问题或想法，按回车发送";
+    }
+    if ($("cfWall")?.hasAttribute("open")) refreshWall();
     const keepSearch = tab === "题库" && document.activeElement === $("searchBank") && $("searchBank");
     const pos = keepSearch?.selectionStart;
     $("panel").innerHTML = pro.decorate(tab, panel);
@@ -4281,6 +4292,33 @@ function client(extras2) {
       prompt("复制链接", x);
     }
   }
+  function refreshWall() {
+    const wall = $("cfWall");
+    wall.querySelector("strong").textContent = data.finished ? "课堂已结束" : data.chatPaused ? "已暂停发送" : "讨论中";
+    const list = wall.querySelector("section");
+    const recent = data.chat.slice(-12).reverse();
+    const signature = JSON.stringify(recent.map((x) => x.uid));
+    if (list.dataset.signature === signature) return;
+    list.dataset.signature = signature;
+    list.innerHTML = recent.map((x) => "<article>" + esc(x.text) + "</article>").join("") || "<p>在学生端打开「弹幕」，发送第一条消息</p>";
+  }
+  function openWall() {
+    const wall = document.createElement("dialog");
+    wall.id = "cfWall";
+    wall.innerHTML = '<form method="dialog"><button>退出投屏</button></form><strong></strong><h1>课堂弹幕</h1><section aria-live="polite"></section>';
+    wall.onclose = () => wall.remove();
+    document.body.append(wall);
+    refreshWall();
+    if (wall.showModal) wall.showModal();
+    else {
+      wall.setAttribute("open", "");
+      wall.style.cssText = "display:block;position:fixed;inset:0;z-index:9999";
+    }
+    wall.querySelector("button").onclick = (e) => {
+      e.preventDefault();
+      wall.remove();
+    };
+  }
   async function send(op, args = {}) {
     if (pending) return;
     pending = true;
@@ -4329,6 +4367,9 @@ function client(extras2) {
     }
     if (choice != null) return send("answer", { uid, choice: +choice });
     if (!op) return;
+    if (op === "wall") return openWall();
+    if (op === "pauseChat" || op === "resumeChat") return send(op);
+    if (op === "hideChat") return send(op, { uid });
     if (op === "copy") return copy(data.link);
     if (op === "screen") {
       draw($("large"));
@@ -4426,6 +4467,10 @@ var page_default = `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta 
 #questionLive h2{font-size:1.2em}#fly div{position:absolute;left:100%;white-space:nowrap;animation:drift 10s linear forwards;text-shadow:1px 2px 5px black;font-size:clamp(20px,2.3vw,44px);font-weight:bold;pointer-events:none}
 @keyframes drift{to{transform:translateX(calc(-100vw - 100%))}}
 #msg{z-index:50}.tabs button{padding-inline:10px}.record select{font-size:14px}#quick{margin-bottom:12px}
+#cfWall{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:5vh 6vw;border:none;border-radius:0;background:radial-gradient(ellipse at top left,#153955,#091328 70%);color:white;overflow:auto}
+#cfWall form,.cfHide{float:right}#cfWall strong{color:#6ee7cd}#cfWall h1{font-size:clamp(26px,4vw,58px);margin:0 0 3vh;color:white}
+#cfWall section{display:grid;gap:14px}#cfWall article{overflow-wrap:anywhere;padding:16px 24px;background:#ffffff14;border-left:5px solid #818cf8;border-radius:12px;font-size:clamp(22px,2.5vw,42px)}
+#cfWall article:first-child{background:#11675f;border-color:#67e8cf}#chat input{margin:10px 0}.cfHide{padding:6px 14px}
 </style>
 <header><nav><strong><svg width="38" height="38" viewBox="0 0 40 40"><rect width="38" height="38" rx="12" fill="#315be8"/><path d="M8 15L19 9L31 15L19 21Z M11 21L19 26L28 21" stroke="white" stroke-width="2.6" fill="none" stroke-linejoin="round"/></svg> Class<em>Flow</em> 云课堂</strong><span id=role class=pill>教师工作台</span></nav></header>
 <div id=msg role=alert></div><main><div id=home></div><div id=room hidden><div class=row><button id=back>全部课堂</button><span id=status></span><button id=finish class=warn>结束课堂</button></div><h1 id=title style="margin-top:18px"></h1><div id=notice></div><div id=stats></div><div class=tabs id=tabs></div><div id=formArea></div><div id=panel></div></div></main>
@@ -4615,7 +4660,18 @@ var app_default = {
       JSON.stringify(value),
       now
     );
+    if (op === "pauseChat" || op === "resumeChat" || op === "hideChat") {
+      if (!teacher) return bad("仅教师可以管理弹幕", 403);
+      if (op === "hideChat") {
+        if (!valid(uid, 64) || !await sql("SELECT 1 FROM events WHERE id=? AND kind='chat' AND uid=?", id, uid).first())
+          return bad("找不到弹幕", 404);
+        await add("hiddenChat", true, "", uid);
+      } else await add("chatGate", op === "pauseChat");
+      return out(true);
+    }
     if (op === "chat" && valid(message, 160)) {
+      const gate = await sql("SELECT val FROM events WHERE id=? AND kind='chatGate' ORDER BY rowid DESC LIMIT 1", id).first();
+      if (gate?.val === "true") return bad("教师已暂停弹幕", 403);
       if (await sql(
         "SELECT 1 FROM events WHERE id=? AND kind='chat' AND num=? AND ts>?",
         id,
@@ -4744,7 +4800,9 @@ var app_default = {
         } : { mine: responses.find((e) => e.num === num)?.val }
       };
     });
-    const chat = es.filter((e) => e.kind === "chat").slice(-80).map((e) => ({
+    const hidden = new Set(es.filter((e) => e.kind === "hiddenChat").map((e) => e.uid));
+    const chatPaused = latest("chatGate").get("") === true;
+    const chat = es.filter((e) => e.kind === "chat" && !hidden.has(e.uid)).slice(-80).map((e) => ({
       text: e.val,
       uid: e.uid,
       ts: e.ts,
@@ -4753,6 +4811,7 @@ var app_default = {
     if (!teacher)
       return out({
         ...info,
+        chatPaused,
         chat,
         quizzes,
         vote: votes.get(num),
@@ -4763,6 +4822,7 @@ var app_default = {
     const link = u.origin + "/?join=" + id, m = import_qrcode.default.create(link).modules;
     return out({
       ...info,
+      chatPaused,
       chat,
       quizzes,
       calls,
