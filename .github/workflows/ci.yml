@@ -51,3 +51,28 @@ jobs:
           node-version: 24
       - shell: pwsh
         run: ./upgrade-test.ps1
+      - name: Test Windows updater with no login
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "ClassFlow-win-x64"
+          New-Item -ItemType Directory "$dir/runtime"
+          Copy-Item (Get-Command node.exe).Source "$dir/runtime/node.exe"
+          Copy-Item "$dir/backup.cjs" "$dir/classroom.cjs" -Force
+          $before = (Get-FileHash "$dir/attendance.sqlite").Hash
+          ./ClassFlow-Update.cmd --verify "$dir"
+          if ($LASTEXITCODE) {throw 'Installer failed'}
+          if ((Get-FileHash "$dir/attendance.sqlite").Hash -ne $before) {throw 'Database changed'}
+          if ((Get-FileHash "$dir/classroom.cjs").Hash -ne '4ebc0df4373d4d19a94c304f056e07518f9df8f64127659c619ec6dd4e2eb720') {throw 'Incorrect update'}
+          Get-Content "$dir/Start.cmd"
+          Get-Content "$dir/GitHub-Login.cmd"
+  upload-updater:
+    needs: [verify, windows-upgrade]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/exam-lan' && startsWith(github.event.head_commit.message, 'build(updater)')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - run: gh release upload lan-v1.1.0 ClassFlow-Update.cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
