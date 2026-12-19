@@ -6,7 +6,7 @@
 > diandao@1.0.0 test
 > node --test test.js
 
-✔ test.js (194.6139ms)
+✔ test.js (286.9735ms)
 ℹ tests 1
 ℹ suites 0
 ℹ pass 1
@@ -14,7 +14,7 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 202.1088
+ℹ duration_ms 296.705
 
 > diandao@1.0.0 build
 > node build.js

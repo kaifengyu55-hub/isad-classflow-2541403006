@@ -64,7 +64,15 @@ export async function start() {
   if (ip === "127.0.0.1")
     console.warn("仅能在本机测试。请先连接 Wi-Fi 或打开热点，再重新运行。");
   const save = storeFor(DB);
+  // Only the on-demand Windows launcher sets this timeout.
+  const idleMs = Number(process.env.CLASSFLOW_IDLE_MS);
+  let lastActivity = Date.now();
   const server = createServer(async (req, res) => {
+    lastActivity = Date.now();
+    if (req.url === "/classflow-alive") {
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
     try {
       const url = new URL(req.url, origin);
       if (url.origin !== origin) throw Error();
@@ -154,6 +162,15 @@ export async function start() {
       );
     }
   });
+  if (idleMs > 0) {
+    const timer = setInterval(() => {
+      if (Date.now() - lastActivity < idleMs) return;
+      clearInterval(timer);
+      server.close();
+    }, Math.min(10000, idleMs));
+    timer.unref();
+    server.once("close", () => clearInterval(timer));
+  }
   return server;
 }
 if (import.meta.main) start();

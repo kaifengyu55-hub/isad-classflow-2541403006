@@ -3863,6 +3863,9 @@ function client(extras2) {
     (x) => x.toString(16).padStart(2, "0")
   ).join("");
   const join2 = new URLSearchParams(location.search).get("join"), teacher = !join2;
+  if (teacher && location.hostname === "127.0.0.1")
+    setInterval(() => fetch("/classflow-alive", { cache: "no-store" }).catch(() => {
+    }), 3e4);
   let id = join2, auth = {}, data, tab = teacher ? "考勤" : "答题", timer, previous = "", pending = false, toast, delay = 2e3;
   function say(x) {
     $("msg").textContent = x;
@@ -4296,11 +4299,30 @@ function client(extras2) {
     const wall = $("cfWall");
     wall.querySelector("strong").textContent = data.finished ? "课堂已结束" : data.chatPaused ? "已暂停发送" : "讨论中";
     const list = wall.querySelector("section");
-    const recent = data.chat.slice(-12).reverse();
-    const signature = JSON.stringify(recent.map((x) => x.uid));
-    if (list.dataset.signature === signature) return;
-    list.dataset.signature = signature;
-    list.innerHTML = recent.map((x) => "<article>" + esc(x.text) + "</article>").join("") || "<p>在学生端打开「弹幕」，发送第一条消息</p>";
+    const visible = new Set(data.chat.map((m) => m.uid));
+    for (const item of list.querySelectorAll("article"))
+      if (!visible.has(item.dataset.uid)) item.remove();
+    const incoming = list.seen ? data.chat : data.chat.slice(-12);
+    const seen = list.seen || /* @__PURE__ */ new Set();
+    list.seen = visible;
+    const speed = Math.max(95, window.innerWidth / 9);
+    const now = performance.now();
+    for (const msg of incoming) {
+      if (seen.has(msg.uid)) continue;
+      const lane = list.free.indexOf(Math.min(...list.free));
+      const item = document.createElement("article");
+      item.dataset.uid = msg.uid;
+      item.textContent = msg.text;
+      item.style.top = (lane + 0.5) * 100 / list.free.length + "%";
+      item.style.setProperty("--tone", ["#78f4dc", "#ffe49b", "#d9c1ff", "#9cdcff"][lane % 4]);
+      list.append(item);
+      const width = item.offsetWidth;
+      const delay2 = Math.max(0, list.free[lane] - now);
+      item.style.animationDuration = (window.innerWidth + width) / speed + "s";
+      item.style.animationDelay = delay2 + "ms";
+      list.free[lane] = now + delay2 + (width + 72) * 1e3 / speed;
+      item.addEventListener("animationend", () => item.remove(), { once: true });
+    }
   }
   function openWall() {
     const wall = document.createElement("dialog");
@@ -4308,12 +4330,14 @@ function client(extras2) {
     wall.innerHTML = '<form method="dialog"><button>退出投屏</button></form><strong></strong><h1>课堂弹幕</h1><section aria-live="polite"></section>';
     wall.onclose = () => wall.remove();
     document.body.append(wall);
-    refreshWall();
     if (wall.showModal) wall.showModal();
     else {
       wall.setAttribute("open", "");
       wall.style.cssText = "display:block;position:fixed;inset:0;z-index:9999";
     }
+    const tracks = wall.querySelector("section");
+    tracks.free = Array(Math.max(1, Math.min(8, Math.floor(tracks.clientHeight / 78)))).fill(0);
+    refreshWall();
     wall.querySelector("button").onclick = (e) => {
       e.preventDefault();
       wall.remove();
@@ -4469,8 +4493,10 @@ var page_default = `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta 
 #msg{z-index:50}.tabs button{padding-inline:10px}.record select{font-size:14px}#quick{margin-bottom:12px}
 #cfWall{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:5vh 6vw;border:none;border-radius:0;background:radial-gradient(ellipse at top left,#153955,#091328 70%);color:white;overflow:auto}
 #cfWall form,.cfHide{float:right}#cfWall strong{color:#6ee7cd}#cfWall h1{font-size:clamp(26px,4vw,58px);margin:0 0 3vh;color:white}
-#cfWall section{display:grid;gap:14px}#cfWall article{overflow-wrap:anywhere;padding:16px 24px;background:#ffffff14;border-left:5px solid #818cf8;border-radius:12px;font-size:clamp(22px,2.5vw,42px)}
-#cfWall article:first-child{background:#11675f;border-color:#67e8cf}#chat input{margin:10px 0}.cfHide{padding:6px 14px}
+#cfWall{overflow:hidden}
+#cfWall section{position:absolute;inset:23% 0 4%;overflow:hidden}
+#cfWall section:empty:before{content:"在学生端打开「弹幕」，发送你的想法";display:block;text-align:center;margin-top:20vh;color:#b7cadc;font-size:clamp(17px,2vw,28px)}
+#cfWall article{position:absolute;left:100%;translate:0 -50%;width:max-content;white-space:nowrap;padding:6px 22px;border-radius:99px;color:var(--tone);background:#ffffff0d;border:1px solid #ffffff24;font:bold clamp(20px,2.2vw,36px)/1.4 system-ui;animation:drift 10s linear both;pointer-events:none}#chat input{margin:10px 0}.cfHide{padding:6px 14px}
 </style>
 <header><nav><strong><svg width="38" height="38" viewBox="0 0 40 40"><rect width="38" height="38" rx="12" fill="#315be8"/><path d="M8 15L19 9L31 15L19 21Z M11 21L19 26L28 21" stroke="white" stroke-width="2.6" fill="none" stroke-linejoin="round"/></svg> Class<em>Flow</em> 云课堂</strong><span id=role class=pill>教师工作台</span></nav></header>
 <div id=msg role=alert></div><main><div id=home></div><div id=room hidden><div class=row><button id=back>全部课堂</button><span id=status></span><button id=finish class=warn>结束课堂</button></div><h1 id=title style="margin-top:18px"></h1><div id=notice></div><div id=stats></div><div class=tabs id=tabs></div><div id=formArea></div><div id=panel></div></div></main>
@@ -4893,7 +4919,14 @@ async function start() {
   if (ip === "127.0.0.1")
     console.warn("仅能在本机测试。请先连接 Wi-Fi 或打开热点，再重新运行。");
   const save = storeFor(DB);
+  const idleMs = Number(process.env.CLASSFLOW_IDLE_MS);
+  let lastActivity = Date.now();
   const server = (0, import_node_http.createServer)(async (req, res) => {
+    lastActivity = Date.now();
+    if (req.url === "/classflow-alive") {
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
     try {
       const url = new URL(req.url, origin);
       if (url.origin !== origin) throw Error();
@@ -4967,6 +5000,15 @@ async function start() {
       );
     }
   });
+  if (idleMs > 0) {
+    const timer = setInterval(() => {
+      if (Date.now() - lastActivity < idleMs) return;
+      clearInterval(timer);
+      server.close();
+    }, Math.min(1e4, idleMs));
+    timer.unref();
+    server.once("close", () => clearInterval(timer));
+  }
   return server;
 }
 if (true) start();

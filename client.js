@@ -14,6 +14,8 @@ export default function client(extras) {
     ).join("");
   const join = new URLSearchParams(location.search).get("join"),
     teacher = !join;
+  if (teacher && location.hostname === "127.0.0.1")
+    setInterval(() => fetch("/classflow-alive", {cache:"no-store"}).catch(() => {}), 30000);
   let id = join,
     auth = {},
     data,
@@ -637,11 +639,30 @@ export default function client(extras) {
     const wall = $("cfWall");
     wall.querySelector("strong").textContent = data.finished ? "课堂已结束" : data.chatPaused ? "已暂停发送" : "讨论中";
     const list = wall.querySelector("section");
-    const recent = data.chat.slice(-12).reverse();
-    const signature = JSON.stringify(recent.map(x=>x.uid));
-    if (list.dataset.signature === signature) return;
-    list.dataset.signature = signature;
-    list.innerHTML = recent.map(x=>"<article>"+esc(x.text)+"</article>").join("") || "<p>在学生端打开「弹幕」，发送第一条消息</p>";
+    const visible = new Set(data.chat.map(m => m.uid));
+    for (const item of list.querySelectorAll("article"))
+      if (!visible.has(item.dataset.uid)) item.remove();
+    const incoming = list.seen ? data.chat : data.chat.slice(-12);
+    const seen = list.seen || new Set();
+    list.seen = visible;
+    const speed = Math.max(95, window.innerWidth / 9);
+    const now = performance.now();
+    for (const msg of incoming) {
+      if (seen.has(msg.uid)) continue;
+      const lane = list.free.indexOf(Math.min(...list.free));
+      const item = document.createElement("article");
+      item.dataset.uid = msg.uid;
+      item.textContent = msg.text;
+      item.style.top = ((lane + 0.5) * 100 / list.free.length) + "%";
+      item.style.setProperty("--tone", ["#78f4dc","#ffe49b","#d9c1ff","#9cdcff"][lane % 4]);
+      list.append(item);
+      const width = item.offsetWidth;
+      const delay = Math.max(0, list.free[lane] - now);
+      item.style.animationDuration = ((window.innerWidth + width) / speed) + "s";
+      item.style.animationDelay = delay + "ms";
+      list.free[lane] = now + delay + (width + 72) * 1000 / speed;
+      item.addEventListener("animationend", () => item.remove(), { once: true });
+    }
   }
   function openWall() {
     const wall = document.createElement("dialog");
@@ -649,12 +670,15 @@ export default function client(extras) {
     wall.innerHTML = '<form method="dialog"><button>退出投屏</button></form><strong></strong><h1>课堂弹幕</h1><section aria-live="polite"></section>';
     wall.onclose = () => wall.remove();
     document.body.append(wall);
-    refreshWall();
+
     if (wall.showModal) wall.showModal();
     else {
       wall.setAttribute("open","");
       wall.style.cssText = "display:block;position:fixed;inset:0;z-index:9999";
     }
+    const tracks = wall.querySelector("section");
+    tracks.free = Array(Math.max(1,Math.min(8,Math.floor(tracks.clientHeight / 78)))).fill(0);
+    refreshWall();
     wall.querySelector("button").onclick = e => { e.preventDefault(); wall.remove(); };
   }
   async function send(op, args = {}) {
