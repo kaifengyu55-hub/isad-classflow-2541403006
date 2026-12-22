@@ -3229,8 +3229,9 @@ var import_node_fs = require("node:fs");
 var import_node_child_process = require("node:child_process");
 var import_node_path = require("node:path");
 var import_node_crypto = require("node:crypto");
-var project = "kaifengyu55-hub/isad-classflow-2541403006";
-var branch = "classroom-archives";
+var project = process.env.CLASSFLOW_ARCHIVE_REPO || "kaifengyu55-hub/isad-classflow-2541403006";
+var branch = process.env.CLASSFLOW_ARCHIVE_BRANCH || "classroom-archives";
+var baseBranch = process.env.CLASSFLOW_ARCHIVE_BASE_BRANCH || "exam-lan";
 function gh(args, data) {
   return new Promise((resolve, reject) => {
     const p = (0, import_node_child_process.execFile)(
@@ -3261,7 +3262,7 @@ async function push(files, api = gh) {
   let refs = await api([url + "matching-refs/heads/" + branch]);
   let head = refs.find((r) => r.ref === "refs/heads/" + branch)?.object.sha;
   if (!head) {
-    head = (await api([url + "ref/heads/exam-lan"])).object.sha;
+    head = (await api([url + "ref/heads/" + baseBranch])).object.sha;
     await api([url + "refs", "--input", "-"], {
       ref: "refs/heads/" + branch,
       sha: head
@@ -3306,7 +3307,7 @@ function records(DB, id) {
   const clean = (s) => group.reduce(
     (t, r) => t.replaceAll(r.name, "[姓名]").replaceAll(r.num, "[学号]"),
     s
-  ).replace(/\d{6,}/g, "[数字]");
+  ).replace(/(?<![\d.])\d{8,12}(?![\d.])/g, "[数字]");
   const roster = group.map((r) => ({
     student: alias(r.num),
     number: mask(r.num),
