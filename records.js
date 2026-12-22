@@ -2,8 +2,12 @@ import { mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-const project = "kaifengyu55-hub/isad-classflow-2541403006";
-const branch = "classroom-archives";
+// 归档推送目标优先读取环境变量，缺省保持原有仓库与分支，避免把目标写死在代码里。
+const project =
+  process.env.CLASSFLOW_ARCHIVE_REPO ||
+  "kaifengyu55-hub/isad-classflow-2541403006";
+const branch = process.env.CLASSFLOW_ARCHIVE_BRANCH || "classroom-archives";
+const baseBranch = process.env.CLASSFLOW_ARCHIVE_BASE_BRANCH || "exam-lan";
 function gh(args, data) {
   return new Promise((resolve, reject) => {
     const p = execFile(
@@ -33,7 +37,7 @@ export async function push(files, api = gh) {
   let refs = await api([url + "matching-refs/heads/" + branch]);
   let head = refs.find((r) => r.ref === "refs/heads/" + branch)?.object.sha;
   if (!head) {
-    head = (await api([url + "ref/heads/exam-lan"])).object.sha;
+    head = (await api([url + "ref/heads/" + baseBranch])).object.sha;
     await api([url + "refs", "--input", "-"], {
       ref: "refs/heads/" + branch,
       sha: head,
@@ -81,13 +85,15 @@ export function records(DB, id) {
     return n.length < 8 ? "****" : n.slice(0, k) + "****" + n.slice(k + 4);
   };
   const group = people.length ? people : marks;
+  // 仅遮蔽形似学号的 8–12 位独立数字（前后不接数字或小数点），
+  // 避免旧规则 \d{6,} 把题干中 6–7 位普通数字（如 123456、7654321）误替换为占位符。
   const clean = (s) =>
     group
       .reduce(
         (t, r) => t.replaceAll(r.name, "[姓名]").replaceAll(r.num, "[学号]"),
         s,
       )
-      .replace(/\d{6,}/g, "[数字]");
+      .replace(/(?<![\d.])\d{8,12}(?![\d.])/g, "[数字]");
   const roster = group.map((r) => ({
     student: alias(r.num),
     number: mask(r.num),
