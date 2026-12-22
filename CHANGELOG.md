@@ -1,121 +1,135 @@
 # 变更说明（CHANGELOG）
 
-## [v2.0.0] - 2026-12-15
+本文件按**功能模块**记录当前交付（ClassFlow 局域网考试版，`exam-lan` 分支，Node.js + SQLite）相对于老师原版静态网页 ClassFlow v1.0（`classflow.js` + `classflow-cloud.js` 静态站点原型）的全部改动；并保留各历史版本摘要。当前主入口为 `05-实施成果/classroom.cjs`（源码：根目录 `app.js`、`local.js`、`records.js`、`client.js`、`extras.js`、`page.js`）。
 
-### 1. 改动文件清单与改动原因
+## [2026-12-22] 归档配置外置与脱敏正则修正（本次补全）
 
-| 改动文件 | 变更类型 | 改动原因与核心内容 |
+### 改动文件、原因与内容
+
+| 文件 | 改动 | 原因 |
 | --- | --- | --- |
-| `05-实施成果/classflow-cloud.js` | 优化重构 | **A3 安全改造**：移除前端明文教师口令，改用纯 JS 加盐 SHA-256 哈希与一次性课堂码校验；**A2 可靠性改造**：`poll()` 增加 `inFlight` 并发锁、连续失败 3 次熔断降级（`onDegrade`）与 `triggerNow()` 补拉恢复；**安全沙箱**：新增 `enableMockMode()` 本地 Mock 模式保护生产云端表；**方向 1**：新增 `exportRoomSnapshot()` 导出全过程数据快照。 |
-| `05-实施成果/classflow.js` | 优化重构 | **A1 名单健壮性**：新增 `validateRosterRows()`，检测重复学号并红底高亮、非 8–12 位非法学号逐行给出行号提示、缺失专业自动补全「未填写」、汇总显示「成功 N 行 / 跳过 M 行」；**A2 可靠同步**：新增 `seenDmIds`/`seenQIds` 双重去重与 `visibilitychange` 可见补拉；**A4 统计增强**：新增 `computeAnswerStats()` 与 `buildStatsCsv()`，支持选项占比、正确率、防重复作答、智能学情提示、UTF-8 BOM CSV 导出与 0 作答空状态；**A5 方向 1+2**：新增 `seededRollCall()` 可复现公平随机点名与 `buildArchiveBundle()` 7 文件脱敏入仓（修复原 v1.0 硬编码 `DSDH-Python/ISAD` 缺陷并拦截直连 `DSDH-ar/ISAD@main`）。 |
-| `05-实施成果/test-classflow.js` | 新增 | Node.js 自动化测试脚本，覆盖正常、边界、异常、安全、兼容与 v1.0 回归共 12 条测试用例（全程离线 Mock）。 |
-| `05-实施成果/demo-sandbox.html` | 新增 | 独立离线演示沙箱页面，默认启用 Mock 模式，支持 375px 移动端与桌面端课堂现场演示。 |
+| `records.js` L5–9 | 仓库名、归档分支、基线分支改为优先读取环境变量 `CLASSFLOW_ARCHIVE_REPO`、`CLASSFLOW_ARCHIVE_BRANCH`、`CLASSFLOW_ARCHIVE_BASE_BRANCH`，缺省回退 `kaifengyu55-hub/isad-classflow-2541403006`、`classroom-archives`、`exam-lan` | 原先把目标仓库/分支写死在源码中，换仓库只能改代码，且存在误推第三方仓库的风险 |
+| `records.js` `clean()` | 将 `.replace(/\d{6,}/g, "[数字]")` 改为 `.replace(/(?<![\d.])\d{8,12}(?![\d.])/g, "[数字]")` | 旧正则把题干/弹幕中所有 6 位以上普通数字（如 `123456`、`7654321`）误替换为占位符；新规则仅遮蔽形似学号的 8–12 位独立数字，且不切断小数与长数字 |
+| `05-实施成果/classroom.cjs` | `npm run build` 重新打包生成 | 使运行产物与 `records.js` 源码一致 |
+| `exam-e2e.js`（新增） | 独立端到端验收脚本（临时 SQLite、虚构名单、本地 127.0.0.1 服务、模拟 GitHub API） | 用真实运行日志证明上述修复与核心流程，不触碰生产数据 |
+| `05-实施成果/exam-e2e.log`（新增） | 上述脚本真实标准输出 | 测试证据留存 |
+| `05-实施成果/verification.txt` | 重新执行 `npm run verify` 并覆盖保存 | 回归证据与当前代码同步 |
+| `01–04、06–08、CHANGELOG.md、05-实施成果/README.md` | 按局域网版真实代码重写/补齐（见下） | 旧文档仍描述云端/静态页方案，存在“文档与实现不一致”扣分风险 |
+| `.gitignore` | 增加 `classroom-data/*` 并保留 `!classroom-data/ISAD-MOCK/` | 防止真实课堂归档被误提交，仅保留虚构样例 |
 
-### 2. 过程化课堂数据入仓规范（方向 1）
-
-- **仓库路径**：`classroom-data/YYYY-MM-DD_<room>/`
-- **文件与格式**：
-  - `roster.json`（名单与六态考勤，默认开启学号脱敏 `250****001`）
-  - `danmaku.json`（互动弹幕全量文本记录）
-  - `questions.json`（随堂题元数据，严格不含 `answer_index`）
-  - `answers.json`（学生答卷记录）
-  - `rollcall.json`（可复现随机点名种子、权重与审计日志）
-  - `summary.json` / `summary.csv`（机器可读与 Excel 直开汇总表）
-- **提交频率**：课中数据汇聚于云端表/Mock 沙箱，每节课结束前由教师触发 1 次批量归档提交（或离线导出数据包后通过 Git 提交）。
-
-### 3. 验证命令与实测结果
-
-在 `05-实施成果/` 目录下执行：
+### 验证命令与实测结果（真实终端输出）
 
 ```bash
-node --check classflow.js && node --check classflow-cloud.js && node test-classflow.js
+node --check records.js && node --check app.js && node --check local.js   # 退出码 0
+npm run build                                                              # 生成 05-实施成果/classroom.cjs
+node exam-e2e.js                                                           # 8 项检查全部 PASS（日志：05-实施成果/exam-e2e.log）
+npm run verify                                                             # 全部 PASS（日志：05-实施成果/verification.txt）
 ```
 
-**实测结果**：
-- `node --check classflow.js`：退出码 `0`（通过）
-- `node --check classflow-cloud.js`：退出码 `0`（通过）
-- `node test-classflow.js`：**通过 12 项，失败 0 项**（TC-01 至 TC-12 全部 PASS）
+`exam-e2e.js` 实测覆盖：① 开课与重复学号 400 拦截；② 学生签到、姓名不符 403、重复签到 409；③ 发题、答案隔离、收题公布与重复作答 409；④ 公平点名最小次数轮转、连续两次不同人、`mulberry(seed)` 复算一致；⑤ 弹幕 2 秒限频 400、越权 403、教师隐藏、暂停/恢复；⑥ 本地 7 份归档文件生成与字段/脱敏校验；⑦ 环境变量覆盖仓库/分支生效、未设置时回退默认值；⑧ 打包产物包含新逻辑且不再含旧 `\d{6,}` 正则。`npm run verify` 中 `test.js` 1/1、`lan-test.js`、`pro-test.js`、`ui-test.js`、`test-classflow.js` 21/21、`audit-security.js`（0 错误）全部通过。
 
-### 4. 建议语义化 Git Commit 清单（提交个人仓库时使用）
+---
 
-- `docs(planning): 添加 D1 规划与可行性、D2 需求分析与 D3 总体设计文档`
-- `docs(design): 添加 D4 详细设计说明书与数据入仓规范`
-- `feat(classflow): 实现名单健壮性校验(A1)、高可靠去重轮询(A2)与加盐哈希鉴权(A3)`
-- `feat(assessment): 实现答题统计增强与学情提示(A4)、可复现公平点名与过程数据入仓(A5)`
-- `test(classflow): 添加 Node.js 自动化测试脚本(12项全通过)与离线演示沙箱`
-- `docs(delivery): 添加 D6 测试报告、D7 部署交付手册与 D8 AI交互过程证明`
+## 一、相对 ClassFlow v1.0 的全部功能改动（按模块）
 
-## [v2.1.0] - 2026-12-18（俞楷锋 2541403006 拓展增强）
+### 1. 运行形态与数据层
 
-### 新增（Added）
-1. **限时答题倒计时与超时自动锁题（`05-实施成果/classflow.js`、`05-实施成果/classflow-cloud.js`）**
-   - 教师端发题新增限时选项（不限时 / 30s / 60s / 120s / 180s），Mock 通道同步 `duration_sec` 与 `deadline_at`（仍严格隔离 `answer_index`）。
-   - 新增纯函数 `getQuestionTimerState(q, nowMs)` 与学生端实时倒计时 `#cfQTimer`，超时后自动禁用选项并拦截迟交。
-2. **教师端多题学情驾驶舱与零依赖本地 SVG 柱状图（`05-实施成果/classflow.js`）**
-   - 新增 `computeDashboardMetrics()` 与 `renderAccuracyBarSvg()`，离线渲染出勤率、答题参与率、平均正确率及各题正确率柱状图，并自动定位最薄弱题目给出讲解建议；单题 `showStats()` 同步内嵌选项分布 SVG 柱状图。
-3. **课堂历史归档本地索引与查询面板（`05-实施成果/classflow.js`）**
-   - 新增 `saveArchiveHistory()`、`loadArchiveHistory()`、`searchArchiveHistory()` 与 `openArchiveHistory()`，每次打包归档自动留存索引，支持按课堂号/日期检索并一键导出摘要 JSON。
+| 原版 v1.0 | 当前实现 | 说明 |
+| --- | --- | --- |
+| 纯静态网页 + GitHub Pages；数据分散在浏览器 `localStorage`（名单、考勤、点名等）与云端三表（弹幕/题目/答卷） | Node.js 本地 HTTP 服务（`local.js`）+ 统一请求入口 `app.js`（`app.fetch`）+ 内置 `node:sqlite` 数据库 `attendance.sqlite` | 教师机单进程同时服务教师端（`127.0.0.1:3000`）与同网学生端（局域网 IP:3000），不依赖外网域名 |
+| 云表三张（`cf_danmaku` / `cf_questions` / `cf_answers`） | 五张 SQLite 表：`lessons`、`marks`、`rooms`、`tickets`、`events`（事件溯源，记录 `quiz/stop/answer/call/status/chat/chatGate/hiddenChat/pulse/hand/done` 等事件） | 结构见 `04-详细设计.md`；表定义来自 `app.js` 的 `schema` 数组 |
+| 无本地归档与健康检查 | 教师机本地归档目录 `classroom-data/YYYY-MM-DD_<id8>/`（7 份文件）；`GET /classflow-alive` 返回 204；学生短链 `GET /s/<10位短码>` 302 到 `/?join=<id>`（失效返回 410 文本） | 归档写入受 `127.0.0.1` + `Host` + `Origin` 三重限制（`local.js`） |
+| 手工部署静态文件 | `build.js` 用 esbuild 打包为单文件 `05-实施成果/classroom.cjs`（含前端页面、二维码库、题库、服务端） | 支持 `Start.cmd` / `Start.command` / `node classroom.cjs` 启动 |
+| 端口/网卡固定或人工配置 | 自动评分选择私网 IPv4；`LAN_IP`、`PORT`、`PUBLIC_URL` 可覆盖；端口占用且未显式指定时在 3000–3010 间顺延；`CLASSFLOW_IDLE_MS` 支持空闲退出 | `local.js` |
 
-### 验证命令与结果（Verified）
-- `node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
-- `node 05-实施成果/test-classflow.js` → `通过 15 项，失败 0 项`（新增 TC-13 至 TC-15）。
-- `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。
+### 2. 身份认证与访问控制
 
-## [v2.2.0] - 2026-12-18（高审美互动 UI + 课堂脉搏 + 个人成绩单 + 一键演示）
+| 原版 v1.0 | 当前实现 |
+| --- | --- |
+| 教师口令明文写在前端（`isad-teacher-2026`），仅前端比对 | 教师凭据为浏览器随机 UUID，保存在 `localStorage.teacher` 与 URL hash（`#<uuid>`）；服务端只保存 `SHA-256(key)` 摘要（`hash()` 输出以 `-` 连接的十进制字节串，`Uint8Array` 直接 `join("-")`）作为 `lessons.owner`，所有教师操作按 `owner === l.owner` 判定；源码与日志中不出现明文口令 |
+| 云端以表级/列级权限隔离答案 | 学生签到签发 `token`（36 位十六进制，存浏览器），服务端只存 `SHA-256(token)` 写入 `tickets(id,num,secret)`；每次学生请求校验 `id + num + token`；学生 `state` 不返回 `rows`/`roster`、未收题的正确项与他人的 `answers`（仅返回本人 `mine`） |
+| 无防重复作答 | `events` 主键 `(id,kind,uid,num)` 保证同一题同一学生只有一条 `answer`，重复提交返回 `409 已作答` |
+| 教师操作无独立校验 | `bank`、`store`、`slides`、`pauseChat`、`resumeChat`、`hideChat`、`close`、`finish`、`quiz`、`stop`、`call`、`status`、`done` 均要求教师身份，否则 `403`；学生越权 `hideChat`/`pauseChat` 已在测试中验证返回 `403` |
+| — | 管理链接即凭据：`teacherLink` 复制带 `#key` 的链接用于教师换设备；运行卡/界面提示“持有管理链接即可查看名单”及 HTTP 明文边界 |
 
-### 新增与优化（Added & Changed）
-1. **高审美工作台与全卡片直达交互（`05-实施成果/demo-sandbox.html`）**
-   - 重构演示页为毛玻璃双主题工作台（浅色办公模式 + 深色教室投影模式，持久化于 `localStorage`），新增实时 4 项 KPI 概览带与 6 张直接可点击的功能卡片，全面适配 `375px` 移动端 `44px` 触控热区。
-   - 新增顶部「一键载入演示课堂」按钮（`seedDemoClassroom()`），一键填充模拟名册、2 道限时随堂题、6 名学生作答、弹幕、举手队列与节奏反馈，即开即演。
-2. **课堂脉搏：举手排队与听课节奏反馈（`05-实施成果/classflow.js`）**
-   - 新增 `raiseHand()`、`resolveHand()`、`submitMood()`、`summarizeMood()` 与 `openPulsePanel()`，支持学生举手去重排队、教师一键标记已解答、可视化听课理解度进度条及 `>= 35%` 偏快/重讲预警。
-3. **全班个人学情成绩单与脱敏 CSV 导出（`05-实施成果/classflow.js`）**
-   - 新增 `buildStudentScorecard()` 与 `buildScorecardCsv()`，嵌入学情驾驶舱并支持学号脱敏导出。
-4. **悬浮栏交互修复**
-   - 修复悬浮栏点击「互动」时优先打开当前身份面板（`openLivePanel()`），并新增「脉搏」快捷入口。
+说明：原版 `classflow.js` / `classflow-cloud.js` 的 8 个云端方法（`sendDanmaku`、`fetchDanmaku`、`hideDanmaku`、`publishQuestion`、`fetchQuestions`、`withdrawQuestion`、`submitAnswer`、`fetchAnswers`）与 `checkTeacherCode` 作为前期网页/Mock 沙箱的兼容资料保留在 `05-实施成果/`，当前局域网版不再调用任何云端数据库。
 
-### 验证命令与结果（Verified）
-- `node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
-- `node 05-实施成果/test-classflow.js` → `通过 17 项，失败 0 项`（新增 TC-16 至 TC-17）。
-- `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。
+### 3. 名单导入与考勤
 
-## [v2.3.0] - 2026-12-18（ISAD 100 题真实教材练习中心 + 课堂破冰小游戏）
+- **课堂创建与名单校验**（`app.js` `op === "create"`；`client.js` `parse()`）：课程名 ≤50 字；签到时长限 `2/5/10/15/30/60` 分钟；名单 ≤500 人；学号规则 `^\w[\w-]{0,31}$`（首位为字母/数字/下划线，允许 `-`）；姓名 ≤32；专业 ≤64，为空或非法时存为「未填写」；重复学号由服务端返回 `400 名单存在重复学号或无效字段`。
+- **前端预览**：粘贴/选择 `.csv`/`.txt` 后实时提示“有效名单 N 人 · 专业未填写 M 人”；重复学号行以红底列出“第 i 行 · 重复学号 xxx”；`parse()` 抛错时显示行号 `名单第 i 行格式错误或学号重复`。
+- **与 v1.0 的差异（未移植）**：原版的 XLS/XLSX/JSON 解析、列映射猜测、六态考勤（正常/请假/缺勤/迟到/早退/其他）与备注、任意格式追加导入未进入局域网版；当前考勤状态仅 **正常 / 请假 / 缺勤** 三种（`app.js` `status` 白名单），由教师在「考勤」页下拉调整，事件写入 `events(kind='status')`；未签到名单由名单与 `marks` 差集计算展示。
+- **签到**：`join` 需姓名与学号同时匹配名单（名单非空时），否则 `403 与教师名单不符`；已签到学号重复签到返回 `409 该学号已签到，请用原设备进入`；签到截止或课堂结束后 `join/info` 返回 `410 签到已结束`；`close` 立即停止签到（`ends = min(ends, now)`），`slides` 在已截止且未结束时为教师重开 5 分钟签到（`ends = now + 300000`）。
+- **扫码入班**：教师端「考勤 → 扫码加入」展示服务端用 `qrcode` 生成的点阵在 `<canvas>` 绘制（`client.js` `draw()`）；`/s/<10位hex>` 短链由 `local.js` 查 `lessons` 表匹配（`substr(replace(id,'-',''),3,10)`）并校验未截止。
 
-### 新增（Added）
-1. **直连 `DSDH-ar/ISAD` 教材与 100 道课程真题（`05-实施成果/isad-textbook-bank.js`、`05-实施成果/classflow.js`）**
-   - 直接解析课程官方仓库 `课程题库-ISAD与智能体.md` 全部 **100 道单选题**（信息系统分析与设计 70 题 + 智能体专题 30 题）及官方参考答案与解析，并内置 9 章在线教材与 3 个实验体系页面的 `dsdh-ar.github.io/ISAD` 直达链接。
-   - 「练习」面板全面升级为交互式刷题中心：支持分类筛选、错题本自动收录、实时解析，以及教师端「一键推送本题到课堂限时测验」。
-2. **课堂破冰小游戏（`05-实施成果/classflow.js`、`05-实施成果/demo-sandbox.html`）**
-   - **真心话大冒险（课程趣味版）**：内置 12 条真心话 + 10 条大冒险，支持随机盲盒、本轮防重抽、自定义添加班级卡片，以及联动当前花名册随机抽取在勤同学（自动跳过请假/缺勤）。
-   - **30 秒 ISAD 真题快问快答**：随机抽取教材真题进行 30 秒倒计时连击计分挑战。
+### 4. 随堂答题、统计与题库
 
-### 验证命令与结果（Verified）
-- `node --check 05-实施成果/isad-textbook-bank.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js` → 退出码 `0`。
-- `node 05-实施成果/test-classflow.js` → `通过 19 项，失败 0 项`（新增 TC-18 至 TC-19）。
-- `node 05-实施成果/audit-security.js` → `安全与合规扫描全部通过（0 错误）`。
+- **发题**（`app.js` `op === "quiz"`）：教师端可手动发单选题（题干 ≤300、2–6 个互不相同选项各 ≤100、正确答案索引），或从内置题库选 1 题发布；`seconds` 仅接受 `30`/`60`（否则不限时），服务端记录 `deadline = now + seconds*1000` 并随 `state` 同步；同一时间只允许一道未收题（`open` 为真时报错并提示先收题）。
+- **作答与公布**：学生端 `answer` 仅接受当前开放题、`uid === last.uid`、整数选项索引；重复提交 `409 已作答`；收题 `stop` 后或截止时间后 `closed` 生效，`state` 才向学生返回 `correct` 与 `explain`（来自题库 `ref` 匹配到的解析）；收题前 `correct` 为 `null`。学生端可查看「错题本」（本课已收题中本人答错的题与解析）。
+- **统计**：教师端「答题」显示每题选项人数/百分比、正确率与进度条，无作答显示“暂无作答”；`quizCSV` 导出 `逐题统计.csv`（列：题号/选项/人数/占比/作答人数/正确率，UTF-8 BOM）；学生端 `state` 只含本人答案。
+- **导出与防 CSV 注入**：`报告` 页提供「导出成绩 CSV」（含学号、姓名、状态、作答、答对、点名、签到时间、专业、正确率与各题答案；对以 `=+-@` 开头的单元格前置 `'` 并用 BOM）、「导出课堂详情」（`课堂详情.json`，含 `rows/roster/quizzes/calls/chat/title/started` 原始数据，仅教师保存）、「下载脱敏归档数据」（`summary()` 统计 JSON）。
+- **题库与教材衔接**：`05-实施成果/isad-textbook-bank.js` 内置 `ISAD_TEXTBOOK_BANK`：12 个章节/资源直达链接（ch01–ch09、lab、packs、env，指向 `https://dsdh-ar.github.io/ISAD/html教材/...`）与 100 道单选题（分类：信息系统分析与设计、智能体专题，含选项、答案、解析）；`app.js` `op === "bank"` 返回整包，`quiz` 校验 `ref` 与题库题干/选项/答案一致后写入解析。教师端「题库」页可搜索题号/关键词并点击发布；「30 秒快答」随机抽题发布 30 秒限时题。
+- **30 秒倒计时**：`extras.js` 每 400ms 更新 `.remaining` 与禁用超时按钮；服务端 `deadline` 为最终判定（客户端仅展示）。
 
-## [v2.4.0] - 2026-12-18（课件播放模式 PPT 互动 + 离线二维码 + GitHub 自动归档）
+### 5. 公平点名、课堂脉搏与课堂破冰
 
-### 新增（Added）
-1. **课件播放模式（方向三，`05-实施成果/classflow.js`、`05-实施成果/qr-lite.js`）**
-   - 新增全屏/沉浸式课件播放台 `openSlideMode()`（内置 5 页课程幻灯片，支持键盘翻页与导入本地图片课件），播放时可在画面上方实时飘过弹幕、底部一键从 ISAD 100 题库发布 60 秒限时题并查看统计。
-   - 新增零外部依赖标准二维码生成器 `qr-lite.js` 与 `buildJoinUrl()` / `parseJoinParams()`，播放课件时一键弹出可扫二维码，学生扫码打开页面自动预填课堂号与学生身份。
-2. **GitHub 个人仓库预配置与自动归档（`05-实施成果/classflow.js`）**
-   - 默认目标仓库预配置为 `kaifengyu55-hub/isad-classflow-2541403006`，在入仓弹窗中新增「每 3 分钟自动归档到 GitHub」开关（`toggleAutoArchive()`），仍严格拦截 `DSDH-ar/ISAD@main` 且 PAT 仅存当前会话内存。
+- **公平点名**（`app.js` `op === "call"`）：仅从已签到且 `status === "正常"` 的学生（`rows`）中选候选；取“被点次数最少”的候选集合按学号升序排序为 `pool`；用 `crypto.getRandomValues` 生成 `seed`，`chosen = pool[Math.floor(mulberry(seed) * pool.length)]`；事件记录 `seed / pool / algorithm: "Mulberry32" / task`。`extras.js`「复核抽签」以同一 `mulberry()` 复算并展示候选顺序、种子与是否一致；测试中用 `mulberry(seed)` 复算验证。请假/缺勤学生不参与抽取（`rows` 的 `r.status` 由 `events(kind='status')` 最新值或默认「正常」决定）。
+- **课堂破冰**：`call` 可带 `game: true`，从 4 条固定任务按 `seed % 4` 生成 `task`；学生端 `state.task` 与 `called` 提示“轮到你了”。
+- **课堂脉搏**：学生 `pulse` 提交 `0/1/2`（听懂/有点快/再讲一遍），`latest("pulse")` 按学号取最新一次；教师端显示三档人数与「偏快+重讲」占比，`pulse.warning` 在慢比例 `>= 35%` 为真并提示减速（`extras.js` 中同样按 0.35 阈值计算展示）；学生举手 `hand` 去重，教师 `done` 标记已解答后移出队列。
+- **与原版差异**：原版 v1.0 无点名、无脉搏、无举手；当前新增均为事件溯源实现。
 
-### 验证命令与结果（Verified）
-- `node --check` 全部 4 个核心 JS 文件退出码 `0`；`node 05-实施成果/test-classflow.js` → `通过 21 项，失败 0 项`；`node 05-实施成果/audit-security.js` → `0 错误`。
+### 6. 弹幕与投屏
 
-## exam-lan
-- local.js、app.js、client.js、page.js、build.js：解决旧域名不可达时课堂无法开始的问题。增加网卡选择、学生短地址、逐题占比与 CSV、独立 Node 运行包。
-- lan-test.js、ui-test.js 及 CI：只访问模拟服务。npm run verify 验证 HTTP、DOM、语法与旧版回归。结果见 05-实施成果/verification.txt。
-- D1–D8 补充本次实现范围、证据和待现场验证项。样例仅来自本地虚构课堂。
+- **发送**（`app.js` `op === "chat"`）：消息 ≤160 字；教师可通过 `pauseChat/resumeChat` 写 `chatGate` 开关；暂停后发送返回 `403 教师已暂停弹幕`；同一发送者（学生按学号、教师按空 `num`）2 秒内再次发送返回 `400 请稍后再发`；教师也可发送弹幕（`by` 显示“教师”）。
+- **教师管理**：`hideChat` 写入 `hiddenChat` 事件（`uid` 为被隐藏弹幕事件 `uid`），`state` 对所有角色过滤已隐藏项；**不删除原始记录**，本地归档仍保留（见 `exam-e2e.js` 归档断言）；`pauseChat/resumeChat` 写 `chatGate` 布尔事件。
+- **展示**：教师端 `state` 返回最近 80 条（`.slice(-80)`），学生端 `by` 仅显示“我/同学/教师”（教师端可关联 `rows` 显示真实姓名）；`client.js` 提供全屏「投屏弹幕墙」`dialog#cfWall`（`openWall()`/`refreshWall()`：不显示姓名、按轨道从右向左滚动、打开时回放最近 12 条、`aria-live=polite`，并管理入墙去重与动画结束移除）；`extras.js` 仅负责课件放映时的 `#fly` 飘屏弹幕。
+- **原有本地弹幕兜底**：v1.0 的 `toggleDanmaku()` 本地弹幕仅保留在旧沙箱/兼容文件，当前局域网版统一走服务端聊天事件与弹幕墙。
 
-## 课堂增强版
-本地程序支持放映与图片课件、实时节奏和举手、题库与倒计时、状态过滤和可复现点名、成绩分析及分级归档。兼容历史 SQLite。npm run verify 包含模拟 GitHub 提交，不访问生产课堂。Windows 升级验证见 upgrade-test.ps1。
+### 7. 课件放映与教材入口
 
-## 2026-12-19 · 现场核验工具
-- 为区分模拟通过与现场通过，新增现场核验.html、考试交付指南.md、exam-check.js，更新 D6、D8 与验证输出。
-- 影响仅限演示与校验材料，原课堂入口与数据库结构不变。回退时使用 f63319d 的材料，先另存已导出的记录。
-2026-12-19 将讨论入口改为弹幕，新增独立投屏墙、教师暂停和隐藏功能。复用 events 表，旧版本不识别隐藏标记，回退时请勿投屏历史消息。
-弹幕墙改为分行向左滚动，按消息宽度安排发射间隔，打开时回放最近 12 条。局域网版支持按需启动器设置闲置超时。
+- **课件**（`extras.js` `stage`）：内置 4 页幻灯片（“系统分析 / 需求建模 / 数据设计 / 课堂实践”），支持导入 JPG/PNG/WebP 图片与“每页恰好一张图”的 PPTX（浏览器端用 `zip-browser.js`/fflate 解压 `ppt/slides` 图片；不符合条件时报错提示）；方向键翻页、`Q` 显示签到码、`Esc` 退出、全屏 API；放映底部含“上一页 / 下一页 / 签到码 / 弹幕开关 / 发题 60 秒 / 快答 30 秒 / 退出”工具条；课件仅保存在页面内存（刷新即丢）。
+- **与数字教材衔接**：题库页「在线教材 · 章节直达」渲染 `ISAD_TEXTBOOK_BANK.chapters` 的 12 个外部链接（`target=_blank rel=noopener`）；不修改教材页面，不是 iframe/脚本注入式嵌入。
+- **与 v1.0 差异**：v1.0 没有课件放映、PPTX 导入、二维码投屏；当前版本也**不是** PPT 加载项/插件，PPT 放映联动属于未实现范围（见 `01-规划与可行性.md` Won't）。
+
+### 8. 过程化课堂数据归档（方向 1、2 支撑）
+
+- **本地归档**（`records.js` `records()` / `storeFor()`）：按课堂 `id` 输出 7 份文本文件到 `classroom-data/<YYYY-MM-DD>_<id前8位>/`（日期按 `started + 8h` 的 UTC 日期计算）：
+  `roster.json`（学生别名 `student`、掩码 `number`、`major`、`at`、`status`）、`questions.json`（`uid/ts/question/options/ref/deadline/correct`，收题前 `correct` 不落库）、`answers.json`（`student/uid/choice/ts`）、`danmaku.json`（`student/ts/text`，含被隐藏的原始发言）、`rollcall.json`（`student/ts/seed/pool/algorithm/task`，`pool` 转别名）、`summary.json`、`summary.csv`（`registered/present/questions/answers/correct/calls/comments`）。
+- **脱敏规则**：学号别名 `sha256(owner + id + 学号)` 前 12 位；学号掩码保留前后各半（长度 <8 为 `****`）；文本 `clean()` 先按名单替换 `[姓名]`/`[学号]`，再用 2026-12-22 修正后的正则遮蔽 8–12 位独立数字为 `[数字]`（不再误伤 6–7 位普通数字）。
+- **归档模式**：`store` 仅在教师本机 `127.0.0.1` 且 `Host`/`Origin` 校验通过时可用；`mode` 缺省/`"local"` 保存一次；`"auto"` 每 180000ms 定时保存（课堂 `finished` 后停止，任务仅存内存）；`"off"` 关闭定时；`"status"` 查询；`"push"` 调 GitHub API。
+- **GitHub 推送**：`push()` 用本机 `gh api` 调用 `matching-refs/heads/<branch>`、必要时从 `baseBranch` 创建分支 `refs`、再以 `graphql` `createCommitOnBranch` 提交 `publicFiles`。提交内容为脱敏公开版：`roster` 仅 `{student,status}`、`danmaku` 仅 `{student,ts}`、`questions` 仅 `{uid,ts,ref,count}` 且不含 `correct`；`answers`、`rollcall` 仍含别名与 `choice/seed` 等。推送目标与分支在 2026-12-22 改为环境变量可覆盖（见顶部变更）。
+- **与 v1.0 差异**：原版仅上传一份 `选课名单.json` 且硬编码旧仓库；当前支持完整 7 文件归档；没有云端生产表写入。
+
+### 9. 前端界面与交互
+
+- `page.js`：单页 HTML 外壳、`<header>/<div id=msg>/<main>/<dialog>`、全部 CSS；教师端顶栏含「全部课堂 / 状态 / 结束课堂」，学生端隐藏返回与结束按钮；移动端 `@media(max-width:760px)` 适配 375px。
+- `client.js`：教师 8 个标签页 `考勤 / 课件 / 脉搏 / 题库 / 答题 / 点名 / 弹幕 / 报告`，学生 4 个标签页 `答题 / 脉搏 / 弹幕 / 错题本`；`poll()` 每 2 秒请求 `state`，失败指数退避至 30 秒，`visibilitychange` 可见时补拉，`seq` 防旧响应覆盖；`pending` 锁避免并发写入；`send()` 统一提交后立即 `poll()`；`toast` 4 秒自动消失；教师凭据 `location.hash` 与 `localStorage.teacher` 共用（首次随机生成）；学生凭据 `localStorage["class-"+id]` 持久化，“记住我”将姓名学号写入 `localStorage.cfProfile`；教师首页支持按课名/日期/课堂号筛选历史课堂。
+- `extras.js`：课件放映、脉搏展示、举手队列、题库搜索与发布、点名复核、PPTX 图片解析挂载在页面底部；`client.js` 负责全屏投屏弹幕墙（`openWall()`/`refreshWall()`）并合并其 `decorate(tab,panel)` 输出。
+
+### 10. 测试、安全扫描与运维材料
+
+- 自动化：`test.js`（内存 SQLite API 单元测试）、`lan-test.js`（真实启动 `classroom.cjs` + jsQR 解二维码 + HTTP 全流程）、`pro-test.js`（公平点名/截止时间/归档与模拟 GitHub 提交）、`ui-test.js`（jsdom 教师/学生端 DOM）、`exam-e2e.js`（本次独立验收）、`05-实施成果/test-classflow.js`（旧版功能回归 21 项）、`05-实施成果/audit-security.js`（D1–D8 存在性与零明文/零 PAT/零 `console.log` 扫描）、`exam-check.js`（现场核验页 7 项勾选门禁导出）。
+- CI：`.github/workflows/ci.yml` 在 `ubuntu-latest` 运行 `npm ci && npm run verify`，并在 `release(lan-v1.1.0)` / `build(updater)` 前缀提交时构建离线包/上传 Release（仅仓库自动化的既有流程，本次未触发）。
+- 运维材料：`05-实施成果/README.md`（运行卡、环境变量、目录说明）、`05-实施成果/verification.txt`（全量回归输出）、`05-实施成果/exam-e2e.log`（独立验收输出）、`现场核验.html`（现场逐项勾选与导出）、`ClassFlow-Update.cmd`（Windows 更新校验；CI 中按旧产物哈希 `4ebc0df…` 校验的流程未随本次改动调整，若发布新离线包需同步更新哈希）。
+
+---
+
+## 二、版本历史摘要
+
+| 版本/日期 | 内容 | 验证记录 |
+| --- | --- | --- |
+| `v2.0.0` 2026-12-15 | 面向老师原版静态页的首轮改造：A1 名单校验、A2 轮询熔断、A3 加盐哈希/一次性课堂码、A4 统计与 CSV、A5 可复现点名与 7 文件入仓规范（`05-实施成果/classflow.js`、`classflow-cloud.js`、`demo-sandbox.html`） | `node 05-实施成果/test-classflow.js` 12/12 PASS；`audit-security.js` 0 错误 |
+| `v2.1.0`–`v2.4.0` 2026-12-18 | 限时答题倒计时、多题学情驾驶舱、个人成绩单、课堂脉搏/举手、100 题题库与教材链接、课堂破冰、课件播放与离线二维码、个人仓库自动归档开关 | `test-classflow.js` 21/21 PASS；`audit-security.js` 0 错误 |
+| `exam-lan` 2026-12-19 | 局域网重构：`local.js` + `app.js` + `records.js` + `client.js` + `extras.js` + `page.js`；5 张 SQLite 表；`/v3/*` 接口；二维码/短链/健康检查；投屏弹幕墙与教师隐藏/暂停；`verification.txt` | `npm run verify` 全部 PASS；`lan-test.js`、`ui-test.js` 等 PASS |
+| `2026-12-22` 本次补全 | 归档仓库/分支环境变量化、`clean()` 正则修正、重建 `classroom.cjs`、新增 `exam-e2e.js` 与真实日志、按真实代码重写 D1–D4/D6–D8/运行卡/CHANGELOG、更新 `.gitignore` | `node exam-e2e.js` 8/8 PASS；`npm run verify` 全部 PASS（见 `05-实施成果/verification.txt`） |
+
+## 三、本次建议的语义化提交信息（待确认后手动提交，不自动 push）
+
+```text
+fix(records): 归档仓库与分支改为环境变量覆盖并保留默认值
+fix(records): 学号脱敏正则仅遮蔽 8-12 位独立数字，避免误伤题干数字
+test(e2e): 增加本地端到端验收脚本并保存真实运行日志
+docs(exam): 按局域网版真实代码重写 D1-D4 与 D6-D8 文档
+docs(delivery): 更新运行卡、CHANGELOG 与 .gitignore 归档忽略规则
+chore(build): 重新打包 05-实施成果/classroom.cjs
+```

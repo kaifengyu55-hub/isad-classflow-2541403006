@@ -1,18 +1,61 @@
-# ClassFlow 局域网考试版 · 运行卡
+# ClassFlow 局域网考试版 · 运行卡与成果索引
 
-离线包已内置运行环境，跳过安装。仅源码包需要电脑安装 Node.js 24 LTS（24.2 或更新的 24.x），建议演示前预装。运行包已包含网页、二维码算法和服务端，不需要 npm 安装、域名、远程数据库或云端账号。
+本目录是期末上机考试的可运行成果入口（D5）。**当前主程序是 `classroom.cjs`**：单文件打包产物，自带 HTTP 服务、SQLite 访问、二维码生成与前端页面，数据落在程序旁的 `attendance.sqlite`。源码在仓库根目录（`app.js`、`local.js`、`records.js`、`client.js`、`extras.js`、`page.js`），执行 `npm run build` 重新生成本目录的 `classroom.cjs`。
 
-1. 解压到可写目录。教师电脑和学生手机连接同一个允许设备互访的可信 Wi-Fi。可用电脑热点。关闭手机仅用蜂窝数据的设置。仅使用虚构名单。
-2. Windows 双击 Start.cmd。macOS 在终端进入本目录运行 sh Start.command。各系统均可运行 node classroom.cjs。自动选择局域网网卡。多网卡选错时用 LAN_IP 指定热点或 Wi-Fi 的本机 IPv4。
-3. 浏览器自动打开教师工作台。默认地址 http://127.0.0.1:3000，端口冲突时以窗口显示为准 。新建课堂，选 10 分钟，名单可留空。教师管理链接的 # 部分是密钥，不要投屏或发给学生。仅显示全屏二维码。
-4. 学生用系统相机扫码，在系统浏览器中打开。若相机不识别，在同一网络下手输投屏显示的完整 http://地址:端口/s/短码。看到签到页后用虚构学号 90000001 和姓名“模拟甲”。换另一设备可用 90000002、模拟乙。收起签到后继续用原浏览器答题。
-5. 发布“2+2”，分两行输入 3 和 4，选 B。两端各选一项，教师应见 50% 正确率。收题，导出逐题 CSV，点名两次，展示报告。结束课堂，Ctrl+C 停止服务。数据保存在启动目录 attendance.sqlite，请勿上传数据库。
+## 一、进入与运行
 
-## 连不上时
-- 显示 chatgpt.site 拦截页表示扫到了旧云端码。局域网版必须在本机重新建课，新旧课堂数据独立。
-- 手机先访问终端显示的学生网络根地址。打不开时检查同网段、访客隔离、网卡、防火墙的专用网络 Node 入站许可和端口 3000。只对可信网络放行。校园网禁止设备互访时换用可互访热点。
-- 只有电脑可用时检查二维码是否为 127.0.0.1。连上网络后重启程序，手动选正确网卡。手机浏览器提示本地网络权限时按需允许。
-- 短地址显示过期，检查是否停止签到或超过时限。已签到者用原浏览器原链接继续。不要把教师地址发至群聊。
-- HTTP 不加密，短码仅用于定位课堂，不能证明真实身份或在场。正式跨网授课需学校批准的 HTTPS 服务与身份认证。
+1. 教师电脑与学生手机连接同一个允许设备互访的可信 Wi-Fi（或教师电脑热点）。仅使用虚构名单与模拟数据。
+2. 运行方式二选一：
+   - 免安装包：内置 `runtime/node.exe`，Windows 双击 `Start.cmd`；macOS 在终端执行 `sh Start.command`；任意平台也可执行 `runtime/node classroom.cjs`（或 `node classroom.cjs`，需 Node 24 LTS，最低含 `node:sqlite` 的 24.x）。
+   - 源码方式：仓库根目录 `npm ci && npm run build && npm start`（等价于 `node local.js`，默认端口 3000，冲突时自动尝试 3001–3010）。
+3. 浏览器打开教师工作台 `http://127.0.0.1:3000`（以启动窗口输出为准）。新建课堂、选签到时长（2/5/10/15/30/60 分钟）、粘贴或上传名单（`学号 姓名 专业`，专业可空，CSV/TXT 或粘贴，≤500 人）。
+4. 学生用系统相机扫教师投屏二维码，或打开窗口/运行卡里的短地址 `/s/<10位短码>`，在系统浏览器签到。签到后留在原浏览器参与答题、脉搏反馈与弹幕。
+5. 下课后教师点「结束课堂」。按 `Ctrl+C` 或关闭启动窗口停止服务；停服后可整目录备份 `attendance.sqlite`。
 
-源码在仓库根目录。node classroom.cjs 为打包入口，demo-sandbox.html 为原版独立模拟演示，两者数据不互通。
+### 可用环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PORT` | `3000` | 监听端口；被占用且未显式指定时自动试 3001–3010 |
+| `LAN_IP` | 自动评分选择 | 指定学生访问的本机 IPv4（必须属于本机网卡） |
+| `PUBLIC_URL` | 无 | 反向代理/公网入口时覆盖展示与校验用 origin |
+| `OPEN_BROWSER` | 未设置 | 设为 `1` 时启动后自动打开教师工作台 |
+| `CLASSFLOW_IDLE_MS` | 无 | 空闲自动退出毫秒数（按需启动器使用） |
+| `CLASSFLOW_ARCHIVE_REPO` | `kaifengyu55-hub/isad-classflow-2541403006` | 教师端「推送到 GitHub」目标仓库 `owner/repo`（`records.js` 读取） |
+| `CLASSFLOW_ARCHIVE_BRANCH` | `classroom-archives` | 归档目标分支（`records.js` 读取） |
+| `CLASSFLOW_ARCHIVE_BASE_BRANCH` | `exam-lan` | 不存在归档分支时作为起点的分支（`records.js` 读取） |
+
+说明：只有教师本机 `127.0.0.1` 且带正确 `Host/Origin` 的请求才会启用 `store` 归档；本地保存不依赖网络；`push` 依赖本机已登录的 GitHub CLI 与目标仓库写权限，推送失败时本地已保存的 7 份文件不受影响。
+
+## 二、目录清单
+
+| 路径 | 用途 |
+| --- | --- |
+| `classroom.cjs` | **当前主交付程序**（由根目录源码经 `build.js` 打包） |
+| `Start.cmd` / `Start.command` | Windows / macOS 启动脚本（需配套 `runtime/` 或系统 Node） |
+| `verification.txt` | 本次 `npm run verify` 真实终端输出（含 `test.js`、`lan-test.js`、`pro-test.js`、`ui-test.js`、`test-classflow.js`、`audit-security.js`） |
+| `exam-e2e.log` | 独立验收脚本 `exam-e2e.js` 的真实运行日志（8 项检查全通过） |
+| `THIRD-PARTY.txt` | 第三方依赖许可说明 |
+| `classflow.js`、`classflow-cloud.js`、`demo-sandbox.html`、`test-classflow.js`、`audit-security.js`、`generate-sample-archive.js`、`isad-textbook-bank.js`、`qr-lite.js`、`package.json` | 前期网页端 / Mock 沙箱方案与 v1.0 兼容演示资料，**不是当前局域网版的运行入口**；不要用它们连接生产云端或生产仓库 |
+
+说明：免安装 ZIP 中的 `runtime/`（Node 可执行文件）不随仓库提交；本仓库保留源码与打包产物，按上节运行方式使用即可。
+
+## 三、数据、归档与隐私
+
+- 运行数据库：启动目录 `attendance.sqlite`（5 张表：`lessons`、`marks`、`rooms`、`tickets`、`events`），**不要提交到 Git**（已被 `.gitignore` 的 `*.sqlite*` 忽略）。
+- 归档文件：教师端「报告 → 课堂归档」保存到 `classroom-data/YYYY-MM-DD_<课堂前8位>/` 下 7 份文件：`roster.json`、`questions.json`、`answers.json`、`danmaku.json`、`rollcall.json`、`summary.json`、`summary.csv`。学号掩码形如 `90****01`，学生以 `sha256(owner+课堂id+学号)` 前 12 位别名出现，文本经姓名/学号替换与 8–12 位学号形态数字脱敏（6–7 位普通数字保留）。隐藏弹幕仅影响界面展示，本地原始归档仍保留全部发言以供审计。
+- `store` 的 `push` 只推送 `publicFiles` 脱敏版本（去除弹幕/题干/选项文本与正确答案），推送目标可用上表环境变量覆盖；**禁止**将其指向老师课程生产仓库 `DSDH-ar/ISAD@main`。
+- 仓库内 `classroom-data/ISAD-MOCK/` 是虚构样例（7 份），用于展示归档格式；真实课堂归档请勿提交。
+
+## 四、测试与复核
+
+- 独立验收：`node exam-e2e.js`（使用临时目录的 SQLite 与虚构名单 90000001/90000002，启动本地 `127.0.0.1` 服务，覆盖开课、重复学号拦截、签到、防重答、点名种子复算、弹幕限频/隐藏、7 文件归档、环境变量覆盖；日志见 `exam-e2e.log`）。
+- 全量回归：`npm run verify`（见 `verification.txt`）。
+- 更多运行约束、回滚与监控指标见仓库根目录 `07-部署交付.md`；测试用例与缺陷修复见 `06-测试报告.md`。
+
+## 五、连不上时
+
+- 显示旧站安全拦截页表示扫到了旧云端码，局域网版必须在本机新建课堂，新旧数据独立。确认电脑与手机同一 Wi-Fi 且未开启访客隔离/只走蜂窝数据；先访问终端显示的学生网络根地址，再检查防火墙对专用网络 Node 入站许可与端口。
+- 短地址显示过期或 410：签到时长已到或教师停止了签到；已签到者可用原浏览器继续。
+- 二维码必须是局域网地址，不能是 `127.0.0.1`（仅本机可用）。多网卡选错时用 `LAN_IP` 指定本机热点或 Wi-Fi 的 IPv4 后重启。
+- 局域网 HTTP 不加密：仅限可信网络与虚构数据；正式跨网授课需学校批准的 HTTPS 服务与身份认证。
