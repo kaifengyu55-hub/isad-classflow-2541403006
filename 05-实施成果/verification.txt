@@ -1,3 +1,4 @@
+SYNTAX_OK records.js app.js local.js
 
 > diandao@1.0.0 verify
 > npm test && npm run build && node lan-test.js && node pro-test.js && node ui-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js
@@ -6,24 +7,39 @@
 > diandao@1.0.0 test
 > node --test test.js
 
-✔ test.js (286.9735ms)
-ℹ tests 1
-ℹ suites 0
-ℹ pass 1
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 296.705
+TAP version 13
+# (node:13876) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: test.js
+ok 1 - test.js
+  ---
+  duration_ms: 447.036
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 462.3679
 
 > diandao@1.0.0 build
 > node build.js
 
+(node:31752) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
 PASS 01-03 QR decode, student HTTP page, short URL redirect
 PASS 04-06 roster, duplicate rejection, teacher isolation
 PASS danmaku permissions, pause, hide, resume
 PASS 07-12 expired link, answer privacy, duplicate answer, reveal, fair calls, 1/2 correct
+(node:24064) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
 PASS 20 votes, queue, attendance exclusion, Mulberry32, 100 questions, server deadlines, archive and mock GitHub commit
+(node:11604) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
 PASS teacher/student DOM, empty state, option rates, quiz CSV, score report
 PASS student danmaku, safe wall, moderation
 PASS pace warning, hand queue, image PPTX, projection, bank push, countdown, SVG
