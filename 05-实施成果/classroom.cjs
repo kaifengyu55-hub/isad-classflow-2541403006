@@ -3472,7 +3472,106 @@ function extras({
     ],
     ["04 · 课堂实践", "验证设计", "用两台设备作答，对照选项分布与实际答卷。"]
   ];
-  let slides = built, index = 0, bank2, showQR = false, flying = true, seen = /* @__PURE__ */ new Set(), offset = 0, report = "", query = "", selected = 1;
+  const QUESTION_DRAFTS = [
+    {
+      stem: "下列哪一项最能体现信息系统的整体性特征？",
+      options: [
+        "系统由若干要素简单相加构成",
+        "各组成部分相互联系、相互制约并共同实现整体功能",
+        "系统只关注硬件设备，不涉及人员与流程",
+        "系统边界一旦确定就不能再调整"
+      ],
+      answer: 1,
+      explain: "整体性强调要素之间的联系与整体功能，而非简单叠加。"
+    },
+    {
+      stem: "在用例图中，两个用例之间的 include 关系表示？",
+      options: [
+        "被包含用例是可选的扩展行为",
+        "基用例执行时一定会使用被包含用例",
+        "两个用例必须由不同参与者发起",
+        "被包含用例与基用例相互独立"
+      ],
+      answer: 1,
+      explain: "include 表示基用例必然包含被包含用例的行为。"
+    },
+    {
+      stem: "最适合描述订单状态随支付、发货等事件发生迁移的 UML 图是？",
+      options: ["用例图", "类图", "状态图", "组件图"],
+      answer: 2,
+      explain: "状态图刻画对象在事件触发下的状态迁移。"
+    },
+    {
+      stem: "总体设计中进行模块划分，最希望达到的目标是？",
+      options: [
+        "模块之间联系尽可能紧密，模块内部联系尽可能松散",
+        "高内聚、低耦合",
+        "让所有模块共享同一份数据表",
+        "模块数量越多越好"
+      ],
+      answer: 1,
+      explain: "模块划分追求高内聚、低耦合，以提高可维护性与可变更性。"
+    },
+    {
+      stem: "关于关系数据库中的主键，下列说法正确的是？",
+      options: [
+        "一张表可以有多个主键值重复的行",
+        "主键用于唯一标识表中的每一行记录",
+        "主键必须由两个以上字段组成",
+        "主键允许为空值"
+      ],
+      answer: 1,
+      explain: "主键唯一标识行记录，不允许重复且不能为空。"
+    },
+    {
+      stem: "在信息系统测试中，回归测试的主要目的是？",
+      options: [
+        "只测试新增加的功能，不关心旧功能",
+        "验证修改后原有功能未被破坏",
+        "用性能测试代替功能测试",
+        "证明程序不存在任何缺陷"
+      ],
+      answer: 1,
+      explain: "回归测试用于确认改动未引入新的回归缺陷、原有功能仍正常。"
+    }
+  ];
+  function localComment(d) {
+    const roster = d.roster.length || d.rows.length;
+    const present = d.rows.length;
+    const totalAnswers = d.quizzes.reduce((n, q) => n + q.answers.length, 0);
+    const totalCorrect = d.quizzes.reduce(
+      (n, q) => n + q.answers.filter((a) => a.choice === q.correct).length,
+      0
+    );
+    const rate = totalAnswers ? totalCorrect / totalAnswers : null;
+    const weak = d.quizzes.map((q, i) => ({ i: i + 1, rate: q.answers.length ? q.answers.filter((a) => a.choice === q.correct).length / q.answers.length : null })).filter((x) => x.rate != null && x.rate < 0.6);
+    const lines = [];
+    lines.push("【课堂点评草稿】");
+    lines.push(
+      "本节课签到 " + present + (roster ? " / " + roster + " 人" : " 人") + "，课堂出勤" + (!roster || present / roster >= 0.9 ? "整体良好，感谢同学们按时参与。" : "仍有少数同学未签到，请课后核实情况。")
+    );
+    if (!d.quizzes.length) {
+      lines.push("本节课以讲授与互动为主，暂未发布随堂题；建议课后结合本章重点完成自测。");
+    } else if (rate >= 0.85) {
+      lines.push("随堂 " + d.quizzes.length + " 题共收到 " + totalAnswers + " 份作答，正确率 " + Math.round(rate * 100) + "%，整体掌握扎实，可适当增加综合应用类练习。");
+    } else if (rate >= 0.6) {
+      lines.push("随堂 " + d.quizzes.length + " 题共收到 " + totalAnswers + " 份作答，正确率 " + Math.round(rate * 100) + "%，基本掌握但仍有巩固空间，建议针对易错项再举例说明。");
+    } else {
+      lines.push("随堂 " + d.quizzes.length + " 题共收到 " + totalAnswers + " 份作答，正确率 " + Math.round(rate * 100) + "%，部分知识点掌握不够牢固，建议放慢节奏、回顾关键概念后再做一次小测。");
+    }
+    if (weak.length)
+      lines.push("需要重点回顾：" + weak.map((x) => "第 " + x.i + " 题（正确率 " + Math.round(x.rate * 100) + "%）").join("、") + "。");
+    const slow = d.pulse && d.pulse[1] + d.pulse[2];
+    const pulseTotal = d.pulse ? d.pulse.reduce((a, b) => a + b, 0) : 0;
+    if (pulseTotal && slow / pulseTotal >= 0.35)
+      lines.push("课堂脉搏显示较多同学反馈节奏偏快或希望重讲，下次课可用一个类比或实例再梳理本节难点。");
+    if (d.chatAlerts && d.chatAlerts.length)
+      lines.push("课堂讨论中出现 " + d.chatAlerts.length + " 条异常发言提醒，已按课堂规则处理，请同学们注意发言秩序。");
+    lines.push("课后建议：对照教材完成本章练习，整理错题并在下次课前提交疑问。");
+    lines.push("（本段为本地预设模板生成，未调用外部 AI；发布前请教师结合课堂实际修改。）");
+    return lines.join("\n");
+  }
+  let slides = built, index = 0, bank2, showQR = false, flying = true, seen = /* @__PURE__ */ new Set(), offset = 0, report = "", query = "", selected = 1, draftText = "", draftIdx = 0;
   const labels = ["听懂了", "有点快", "再讲一遍"];
   function syncSlide() {
     if (stage.hidden || !get() || !slides.length) return;
@@ -3661,7 +3760,10 @@ function extras({
       );
     }
     if (tab === "报告") {
-      panel = panel + card("逐题诊断", d.quizzes.map(chart).join("") || "暂无测验") + card(
+      panel = panel + card(
+        "智能草稿 · 本地预设语言（不调用外部 AI）",
+        "<p>按当前课堂数据生成教师点评草稿，教师可修改后使用；不联网、不调用任何大模型接口。</p><div class=row>" + btn("draft:comment", "生成点评草稿", "blue") + btn("draftcopy", "复制点评草稿") + '</div><pre id=draftBox style="white-space:pre-wrap;background:#f4f7ff;border-radius:10px;padding:12px;margin:8px 0 0;font:14px/1.7 inherit">' + esc(draftText || "点击「生成点评草稿」生成本地预设语言草稿") + "</pre>"
+      ) + card("逐题诊断", d.quizzes.map(chart).join("") || "暂无测验") + card(
         "课堂归档 · 七份文件",
         d.local ? "<div class=row>" + btn("store:local", "保存到电脑") + btn("store:auto", "每 3 分钟保存") + btn("store:off", "关闭定时") + btn("store:push", "推送到 GitHub") + "</div><p id=archiveMsg>" + esc(report) + "</p><small>仅教师电脑可用。定时保存至本机；「推送到 GitHub」推送脱敏但保留题目、选项、答案与弹幕文本的完整 7 文件版（姓名、学号与 8–12 位数字已替换）。</small>" : "请在教师电脑使用 127.0.0.1 地址保存归档。"
       );
@@ -3728,6 +3830,34 @@ function extras({
           say("已复制教师链接");
         } catch {
           prompt("仅限教师本人", link);
+        }
+      }
+      if (op === "draft:comment" || op === "draft") {
+        draftText = localComment(get());
+        if ($("draftBox")) $("draftBox").textContent = draftText;
+        say("已生成本地点评草稿");
+      }
+      if (op === "draftcopy") {
+        if (!draftText) {
+          draftText = localComment(get());
+          if ($("draftBox")) $("draftBox").textContent = draftText;
+        }
+        try {
+          await navigator.clipboard.writeText(draftText);
+          say("已复制点评草稿");
+        } catch {
+          prompt("点评草稿", draftText);
+        }
+      }
+      if (op === "draftq") {
+        const q = QUESTION_DRAFTS[draftIdx++ % QUESTION_DRAFTS.length];
+        if ($("question")) {
+          $("question").value = q.stem;
+          $("options").value = q.options.join("\n");
+          $("correct").value = String(q.answer);
+          say("已填入预设题目草稿，请修改确认后发布");
+        } else {
+          say("请先切换到「答题」标签并收题后再填入草稿");
         }
       }
       if (op === "pptLink") {
@@ -4414,7 +4544,7 @@ function client(extras2) {
       );
     if (tab === "答题") {
       if (teacher && !finished && !open)
-        form = `<form class=card id=quiz><h2>发布单选题</h2><input required id=question maxlength=300 placeholder="输入题干"><label>选项（每行一个，2 至 6 项）<textarea required id=options rows=3 placeholder="选项一&#10;选项二"></textarea></label><label>正确答案<select id=correct>${[...abc].map((x, i) => "<option value=" + i + ">" + x + "</option>").join("")}</select></label><button class=blue>发布题目</button></form>`;
+        form = `<form class=card id=quiz><h2>发布单选题</h2><input required id=question maxlength=300 placeholder="输入题干"><label>选项（每行一个，2 至 6 项）<textarea required id=options rows=3 placeholder="选项一&#10;选项二"></textarea></label><label>正确答案<select id=correct>${[...abc].map((x, i) => "<option value=" + i + ">" + x + "</option>").join("")}</select></label><div class=row><button class=blue>发布题目</button><button type=button data-pro=draftq>填入预设题目草稿</button></div></form><small>题目草稿为本地预设语言，不调用外部 AI；请教师核对修改后发布。</small>`;
       panel = quizzes.slice().reverse().map((q) => {
         const total = q.answers?.length;
         return card(
