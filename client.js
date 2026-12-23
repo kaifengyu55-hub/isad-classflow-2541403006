@@ -677,7 +677,7 @@ export default function client(extras) {
         );
     if (tab === "答题") {
       if (teacher && !finished && !open)
-        form = `<form class=card id=quiz><h2>发布单选题</h2><input required id=question maxlength=300 placeholder="输入题干"><label>选项（每行一个，2 至 6 项）<textarea required id=options rows=3 placeholder="选项一&#10;选项二"></textarea></label><label>正确答案<select id=correct>${[...abc].map((x, i) => "<option value=" + i + ">" + x + "</option>").join("")}</select></label><button class=blue>发布题目</button></form>`;
+        form = `<form class=card id=quiz><h2>发布单选题</h2><input required id=question maxlength=300 placeholder="输入题干"><label>选项（每行一个，2 至 6 项）<textarea required id=options rows=3 placeholder="选项一&#10;选项二"></textarea></label><label>正确答案<select id=correct>${[...abc].map((x, i) => "<option value=" + i + ">" + x + "</option>").join("")}</select></label><div class=row><button class=blue>发布题目</button><button type=button data-pro=draftq>填入预设题目草稿</button></div></form><small>题目草稿为本地预设语言，不调用外部 AI；请教师核对修改后发布。</small>`;
       panel =
         quizzes
           .slice()
