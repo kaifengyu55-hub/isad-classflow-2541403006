@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { embedScript } from "./embed.js";
 import { build } from "esbuild";
 await build({
   entryPoints: ["app.js"],
@@ -15,3 +17,4 @@ await build({
   charset: "utf8",
   legalComments: "inline",
 });
+writeFileSync("05-实施成果/embed.js", embedScript);

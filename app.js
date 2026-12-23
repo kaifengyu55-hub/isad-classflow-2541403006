@@ -8,6 +8,7 @@ export function mulberry(seed) {
 }
 import QR from "qrcode/lib/core/qrcode.js";
 import page from "./page.js";
+import { embedScript, practiceQuestions, textbookHtml } from "./embed.js";
 const headers = {
   "Cache-Control": "no-store",
   "Referrer-Policy": "no-referrer",
@@ -28,15 +29,30 @@ const schema = [
 ];
 let initialized;
 const valid = (x, n) => typeof x === "string" && x.trim() && x.length <= n;
-const number = (x) => typeof x === "string" && /^\w[\w-]{0,31}$/.test(x);
+const number = (x) => typeof x === "string" && /^\d{8,12}$/.test(x);
 export default {
   async fetch(req, { DB, files }) {
     const u = new URL(req.url),
       op = u.pathname.slice(1).replace(/^v3[/]/, "");
-    if (req.method === "GET")
+    if (req.method === "GET") {
+      if (u.pathname === "/embed.js")
+        return new Response(embedScript, {
+          headers: {
+            ...headers,
+            "Content-Type": "application/javascript;charset=utf-8",
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
+      if (u.pathname.startsWith("/textbook/")) {
+        const code = decodeURIComponent(u.pathname.slice("/textbook/".length));
+        return new Response(textbookHtml(bank, code), {
+          headers: { ...headers, "Content-Type": "text/html;charset=utf-8" },
+        });
+      }
       return new Response(page, {
         headers: { ...headers, "Content-Type": "text/html;charset=utf-8" },
       });
+    }
     const out = (x, status = 200) => Response.json(x, { status, headers });
     const bad = (msg = "请求无效", s = 400) => out(msg, s);
     if (
@@ -77,6 +93,10 @@ export default {
       initialized = DB;
     }
     const now = Date.now();
+    if (op === "practice")
+      return out(
+        practiceQuestions(bank, typeof b.chapter === "string" ? b.chapter : "ch01"),
+      );
     const owner =
       typeof key === "string" && /^[a-f0-9-]{36}$/.test(key)
         ? await hash(key)
@@ -217,6 +237,24 @@ export default {
         JSON.stringify(value),
         now,
       );
+    if (op === "slide") {
+      if (!teacher) return bad("仅教师可以同步课件", 403);
+      if (
+        !Number.isInteger(b.index) ||
+        b.index < 1 ||
+        b.index > 999 ||
+        !Number.isInteger(b.total) ||
+        b.total < 1 ||
+        b.total > 999
+      )
+        return bad();
+      await add("slide", {
+        index: b.index,
+        total: b.total,
+        title: valid(b.slideTitle, 80) ? b.slideTitle.trim() : "",
+      });
+      return out(true);
+    }
     if (op === "pauseChat" || op === "resumeChat" || op === "hideChat") {
       if (!teacher) return bad("仅教师可以管理弹幕", 403);
       if (op === "hideChat") {
@@ -259,6 +297,7 @@ export default {
     const latest = (kind) =>
       new Map(es.filter((e) => e.kind === kind).map((e) => [e.num, e.val]));
     const status = latest("status"),
+      remarks = latest("remark"),
       votes = latest("pulse");
     const hands = es.filter(
       (e) =>
@@ -280,10 +319,18 @@ export default {
     if (
       teacher &&
       op === "status" &&
-      ["正常", "请假", "缺勤"].includes(b.status) &&
+      ["正常", "请假", "缺勤", "迟到", "早退", "其他"].includes(b.status) &&
       number(num)
     ) {
       await add("status", b.status, num);
+      return out(true);
+    }
+    if (teacher && op === "remark" && number(num)) {
+      await add(
+        "remark",
+        typeof b.remark === "string" ? b.remark.trim().slice(0, 100) : "",
+        num,
+      );
       return out(true);
     }
     const open =
@@ -343,11 +390,19 @@ export default {
           id,
         )
       : [];
-    for (const r of rows) r.status = status.get(r.num) || "正常";
-    for (const r of people) r.status = status.get(r.num) || "";
+    for (const r of rows) {
+      r.status = status.get(r.num) || "正常";
+      r.remark = remarks.get(r.num) || "";
+    }
+    for (const r of people) {
+      r.status = status.get(r.num) || "";
+      r.remark = remarks.get(r.num) || "";
+    }
     const calls = es.filter((e) => e.kind === "call");
     if (teacher && op === "call") {
-      const eligible = rows.filter((r) => r.status === "正常");
+      const eligible = rows.filter(
+        (r) => r.status !== "请假" && r.status !== "缺勤",
+      );
       if (!eligible.length) return bad("暂无可点名学生");
       const counts = eligible.map(
         (r) => calls.filter((c) => c.num === r.num).length,
@@ -419,22 +474,44 @@ export default {
               ? "我"
               : "同学",
       }));
+    const slide = es.filter((e) => e.kind === "slide").at(-1)?.val || null;
     if (!teacher)
       return out({
         ...info,
         chatPaused, chat,
         quizzes,
+        slide,
         vote: votes.get(num),
         raised: hands.some((h) => h.num === num),
         task: calls.at(-1)?.num === num ? calls.at(-1).val.task : "",
         called: calls.at(-1)?.num === num ? calls.at(-1).ts : 0,
       });
+    const cutoff = now - 60000;
+    const alertMap = new Map();
+    for (const e of es) {
+      if (e.kind !== "chat" || e.ts < cutoff) continue;
+      const key2 = e.num || "";
+      const a = alertMap.get(key2) || { num: key2, count: 0, texts: new Map() };
+      a.count++;
+      a.texts.set(e.val, (a.texts.get(e.val) || 0) + 1);
+      alertMap.set(key2, a);
+    }
+    const chatAlerts = [...alertMap.values()]
+      .map((a) => ({
+        num: a.num,
+        name: a.num ? rows.find((r) => r.num === a.num)?.name || a.num : "教师",
+        count: a.count,
+        repeated: Math.max(0, ...a.texts.values()),
+      }))
+      .filter((a) => a.count >= 5 || a.repeated >= 2);
     const link = u.origin + "/?join=" + id,
       m = QR.create(link).modules;
     return out({
       ...info,
       chatPaused, chat,
+      chatAlerts,
       quizzes,
+      slide,
       calls,
       rows,
       roster: people,

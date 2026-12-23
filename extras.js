@@ -44,6 +44,18 @@ export default function extras({
     query = "",
     selected = 1;
   const labels = ["听懂了", "有点快", "再讲一遍"];
+  function syncSlide() {
+    if (stage.hidden || !get() || !slides.length) return;
+    const s = slides[index];
+    const title = typeof s === "string" ? "图片课件" : String(s[1] || "");
+    Promise.resolve(
+      send("slide", {
+        index: index + 1,
+        total: slides.length,
+        slideTitle: title,
+      }),
+    ).catch(() => {});
+  }
   const stage = document.createElement("section");
   stage.id = "stage";
   stage.hidden = true;
@@ -83,6 +95,7 @@ export default function extras({
           esc(s[2]) +
           "</div></div>";
     $("pageNo").textContent = index + 1 + " / " + slides.length;
+    if (!stage.hidden) syncSlide();
   }
   function exit() {
     if (document.fullscreenElement === stage) document.exitFullscreen();
@@ -379,11 +392,12 @@ export default function extras({
         "</b>" +
         btn("show", "放映课件", "blue") +
         btn("teacherLink", "教师换设备") +
+        btn("pptLink", "复制 PPT 外链") +
         btn("speed", "30 秒快答") +
         "</div>" +
         panel +
         card(
-          "考勤调整 · 请假和缺勤不参与抽取",
+          "考勤调整 · 六态考勤与备注（请假、缺勤不参与抽取）",
           members
             .map(
               (r) =>
@@ -394,7 +408,7 @@ export default function extras({
                 '<select style="width:auto;margin:0" data-person="' +
                 esc(r.num) +
                 '">' + (!r.status&&!d.rows.some(x=>x.num===r.num)?'<option selected disabled>未签到</option>':'')+
-                ["正常", "请假", "缺勤"]
+                ["正常", "请假", "缺勤", "迟到", "早退", "其他"]
                   .map(
                     (x) =>
                       "<option " +
@@ -404,7 +418,11 @@ export default function extras({
                       "</option>",
                   )
                   .join("") +
-                "</select></div>",
+                '</select><input maxlength="100" data-remark="' +
+                esc(r.num) +
+                '" style="width:130px;margin:0" placeholder="备注" value="' +
+                esc(r.remark || "") +
+                '"></div>',
             )
             .join("") || "暂无名单",
         );
@@ -423,7 +441,7 @@ export default function extras({
                 btn("store:push", "推送到 GitHub") +
                 "</div><p id=archiveMsg>" +
                 esc(report) +
-                "</p><small>仅教师电脑可用。定时保存至本机，GitHub 仅手动推送去除姓名、学号和自由文本的版本。</small>"
+                "</p><small>仅教师电脑可用。定时保存至本机；「推送到 GitHub」推送脱敏但保留题目、选项、答案与弹幕文本的完整 7 文件版（姓名、学号与 8–12 位数字已替换）。</small>"
             : "请在教师电脑使用 127.0.0.1 地址保存归档。",
         );
     }
@@ -440,7 +458,9 @@ export default function extras({
             esc(c.url) +
             '">' +
             esc(c.title) +
-            "</a></p>",
+            '</a> · <a href="/textbook/' +
+            esc(c.code) +
+            '" target="_blank" rel="noopener">本地嵌入页</a></p>',
         )
         .join("") +
       '</details><input id=searchBank placeholder="题号、关键词或分类"><div id=cards></div>';
@@ -530,6 +550,20 @@ export default function extras({
           prompt("仅限教师本人", link);
         }
       }
+      if (op === "pptLink") {
+        const link = new URL(get().link);
+        const ppt =
+          link.origin +
+          "/?room=" +
+          encodeURIComponent(link.searchParams.get("join") || "") +
+          location.hash;
+        try {
+          await navigator.clipboard.writeText(ppt);
+          say("已复制 PPT 外链，可在 PowerPoint 中设为超链接或动作按钮");
+        } catch {
+          prompt("PPT 外链地址", ppt);
+        }
+      }
       if (op === "show") show();
       if (op === "exit") exit();
       if (op === "built") {
@@ -575,7 +609,7 @@ export default function extras({
         if (
           v === "push" &&
           !confirm(
-            "将匿名记录公开至 kaifengyu55-hub/isad-classflow-2541403006 的 classroom-archives 分支。请确认允许公开。",
+            "将脱敏后的完整课堂归档（7 份文件，含清洗后的题干、选项、答案与弹幕文本）推送到已配置的 GitHub 归档分支。请确认允许推送。",
           )
         )
           return;
@@ -608,6 +642,11 @@ export default function extras({
       return send("status", {
         num: e.target.dataset.person,
         status: e.target.value,
+      });
+    if (e.target.dataset.remark != null)
+      return send("remark", {
+        num: e.target.dataset.remark,
+        remark: e.target.value,
       });
     if (e.target.id !== "deck") return;
     try {

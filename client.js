@@ -24,7 +24,9 @@ export default function client(extras) {
     previous = "",
     pending = false,
     toast,
-    delay = 2000;
+    delay = 2000,
+    failCount = 0,
+    importTable = null;
   function say(x) {
     $("msg").textContent = x;
     clearTimeout(toast);
@@ -44,39 +46,275 @@ export default function client(extras) {
   }
   const hero = (a, b) =>
     `<div class=hero><svg viewBox="0 0 360 180"><circle cx="200" cy="100" r="132" fill="#ffffff0b"/><circle cx="200" cy="100" r="100" stroke="#ffffff25" fill="none"/><g transform="translate(35,4) rotate(-9 160 90)"><path d="M80 82V124Q158 175 236 124V82" fill="#92b1ff"/><path d="M30 73L158 19L290 73L158 130Z" fill="#edf4ff"/><path d="M158 73L262 90V133" stroke="#febf54" stroke-width="6" fill="none"/><circle cx="262" cy="135" r="9" fill="#ffca67"/></g><path d="M65 12v28m-14-14h28M325 95v22m-11-11h22" stroke="#92e8ff" stroke-width="4"/></svg><h1>${esc(a)}</h1><p>${esc(b)}</p></div>`;
-  function parse() {
-    const lines = $("people")
-        .value.replace(/^\uFEFF/, "")
-        .split(/\r?\n/),
-      seen = new Set(),
-      result = [];
-    lines.forEach((s, i) => {
-      if (!s.trim()) return;
-      const [num, name, major, ...rest] = s.trim().split(/\s*[,，\t]\s*|\s+/);
-      if (!result.length && num === "学号" && name === "姓名") return;
-      if (
-        rest.length ||
-        !/^\w[\w-]{0,31}$/.test(num) ||
-        !name ||
-        name.length > 32 ||
-        seen.has(num.toUpperCase())
-      )
-        throw Error("名单第 " + (i + 1) + " 行格式错误或学号重复");
-      seen.add(num.toUpperCase());
-      result.push({ num, name, major: major || "未填写" });
+  const ID_RE = /^\d{8,12}$/;
+  function splitDelimited(text) {
+    return String(text || "")
+      .replace(/^\uFEFF/, "")
+      .split(/\r?\n/)
+      .map((line, i) => ({ line: i + 1, raw: line }))
+      .filter((r) => r.raw.trim())
+      .map((r) => ({
+        line: r.line,
+        cells: /[,，\t]/.test(r.raw)
+          ? r.raw.split(/\s*[,，\t]\s*/).map((x) => x.trim())
+          : r.raw.trim().split(/\s+/).map((x) => x.trim()),
+      }));
+  }
+  function guessColumns(rows) {
+    const first = (rows[0]?.cells || []).map((x) =>
+      String(x || "").replace(/\s+/g, "").toLowerCase(),
+    );
+    const hasHeader = first.some((x) =>
+      /学号|姓名|名字|专业|num|name|major|student/i.test(x),
+    );
+    let num = 0,
+      name = 1,
+      major = 2;
+    if (hasHeader) {
+      const find = (keys) =>
+        first.findIndex((k) => keys.some((t) => k === t || k.includes(t)));
+      const n = find(["学号", "学生学号", "编号", "num", "number", "id"]);
+      const nm = find(["姓名", "名字", "学生姓名", "name"]);
+      const mj = find(["专业", "专业班级", "班级", "major"]);
+      num = n >= 0 ? n : 0;
+      name = nm >= 0 ? nm : 1;
+      major = mj >= 0 ? mj : 2;
+    }
+    return { hasHeader, map: { num, name, major } };
+  }
+  function rowsFromJson(data) {
+    const arr = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.roster)
+        ? data.roster
+        : Array.isArray(data?.students)
+          ? data.students
+          : null;
+    if (!arr) throw Error("JSON 名单应为数组，或包含 roster / students 数组");
+    return arr.map((item, i) => {
+      if (Array.isArray(item))
+        return { cells: item.map((x) => String(x ?? "").trim()), line: i + 2 };
+      const o = item || {};
+      return {
+        cells: [
+          o.num ?? o.学号 ?? o.number ?? o.studentNo ?? o.id ?? "",
+          o.name ?? o.姓名 ?? o.studentName ?? "",
+          o.major ?? o.专业 ?? o.class ?? "",
+        ].map((x) => String(x ?? "").trim()),
+        line: i + 2,
+      };
     });
-    if (result.length > 500) throw Error("最多 500 人");
-    return result;
+  }
+  async function readXlsxRows(buf) {
+    if (typeof fflate === "undefined") throw Error("XLSX 解析组件未加载");
+    const zip = fflate.unzipSync(new Uint8Array(buf), {
+      filter: (f) =>
+        /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/sheet\d+\.xml)$/.test(
+          f.name,
+        ),
+    });
+    const text = (n) => (zip[n] ? new TextDecoder().decode(zip[n]) : "");
+    const xml = (str) =>
+      new DOMParser().parseFromString(str || "<x/>", "application/xml");
+    const wb = xml(text("xl/workbook.xml"));
+    const sheetEl = wb.getElementsByTagNameNS("*", "sheet")[0];
+    if (!sheetEl) throw Error("XLSX 中没有工作表");
+    const rid =
+      sheetEl.getAttribute("r:id") ||
+      sheetEl.getAttributeNS(
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        "id",
+      );
+    const rels = Array.from(
+      xml(text("xl/_rels/workbook.xml.rels")).getElementsByTagNameNS(
+        "*",
+        "Relationship",
+      ),
+    );
+    const rel = rels.find((r) => r.getAttribute("Id") === rid);
+    const target = (rel?.getAttribute("Target") || "worksheets/sheet1.xml")
+      .replace(/^\/?xl\//, "")
+      .replace(/^\/+/, "");
+    const sheet = xml(
+      text("xl/" + target) || text("xl/worksheets/sheet1.xml"),
+    );
+    const shared = Array.from(
+      xml(text("xl/sharedStrings.xml")).getElementsByTagNameNS("*", "si"),
+    ).map((si) =>
+      Array.from(si.getElementsByTagNameNS("*", "t"))
+        .map((t) => t.textContent || "")
+        .join(""),
+    );
+    const rows = [];
+    Array.from(sheet.getElementsByTagNameNS("*", "row")).forEach((rowEl, rIdx) => {
+      const line = +(rowEl.getAttribute("r") || rIdx + 1);
+      const cells = [];
+      Array.from(rowEl.getElementsByTagNameNS("*", "c")).forEach((c) => {
+        const ref = c.getAttribute("r") || "";
+        const col = ref
+          ? ref
+              .replace(/\d+/g, "")
+              .split("")
+              .reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1
+          : cells.length;
+        const t = c.getAttribute("t");
+        let v = "";
+        if (t === "inlineStr")
+          v = Array.from(c.getElementsByTagNameNS("*", "t"))
+            .map((x) => x.textContent || "")
+            .join("");
+        else {
+          const raw = c.getElementsByTagNameNS("*", "v")[0]?.textContent ?? "";
+          v = t === "s" ? (shared[+raw] ?? "") : raw;
+        }
+        cells[col] = v;
+      });
+      for (let i = 0; i < cells.length; i++) if (cells[i] == null) cells[i] = "";
+      rows.push({ cells, line });
+    });
+    return rows.filter((r) => r.cells.some((x) => String(x).trim()));
+  }
+  async function readXlsLike(f) {
+    const buf = await f.arrayBuffer();
+    const u8 = new Uint8Array(buf);
+    if (u8[0] === 0x50 && u8[1] === 0x4b) return readXlsxRows(buf);
+    if (u8[0] === 0xd0 && u8[1] === 0xcf)
+      throw Error("检测到旧版 OLE 二进制 .xls，请在 Excel 中另存为 .xlsx 或 CSV 后导入");
+    const text = new TextDecoder("utf-8").decode(u8).replace(/^\uFEFF/, "");
+    if (/^\s*</.test(text)) {
+      const doc = new DOMParser().parseFromString(text, "text/html");
+      const trs = Array.from(doc.querySelectorAll("tr"));
+      const rows = trs
+        .map((tr, i) => ({
+          line: i + 1,
+          cells: Array.from(tr.querySelectorAll("th,td")).map((td) =>
+            (td.textContent || "").trim(),
+          ),
+        }))
+        .filter((r) => r.cells.some(Boolean));
+      if (rows.length) return rows;
+    }
+    return splitDelimited(text);
+  }
+  function setImportTable(rows, source) {
+    const g = guessColumns(rows);
+    importTable = { rows, source, hasHeader: g.hasHeader, map: g.map };
+    renderMapping();
+    preview();
+  }
+  function renderMapping() {
+    const box = $("mapping");
+    if (!box) return;
+    if (!importTable || !importTable.rows.length) {
+      box.hidden = true;
+      box.innerHTML = "";
+      return;
+    }
+    const width = Math.max(1, ...importTable.rows.map((r) => r.cells.length));
+    const opts = (sel) =>
+      Array.from(
+        { length: width },
+        (_, i) =>
+          `<option value="${i}" ${i === sel ? "selected" : ""}>第 ${i + 1} 列</option>`,
+      ).join("");
+    box.innerHTML =
+      `<span>列映射（来源：${esc(importTable.source)}${importTable.hasHeader ? "，已识别表头" : ""}）　学号 <select id="mapNum" style="width:auto;margin:0">${opts(importTable.map.num)}</select> 姓名 <select id="mapName" style="width:auto;margin:0">${opts(importTable.map.name)}</select> 专业 <select id="mapMajor" style="width:auto;margin:0">${opts(importTable.map.major)}</select></span>`;
+    box.hidden = false;
+    const sync = () => {
+      importTable.map = {
+        num: +$("mapNum").value,
+        name: +$("mapName").value,
+        major: +$("mapMajor").value,
+      };
+      preview();
+    };
+    $("mapNum").onchange = sync;
+    $("mapName").onchange = sync;
+    $("mapMajor").onchange = sync;
+  }
+  function parse() {
+    if (!importTable)
+      return { rows: [], issues: [], skipped: 0, missingMajor: 0 };
+    const { num: cn, name: cn2, major: cm } = importTable.map;
+    const data = importTable.hasHeader
+      ? importTable.rows.slice(1)
+      : importTable.rows;
+    const seen = new Map(),
+      rows = [],
+      issues = [];
+    let missingMajor = 0;
+    for (const row of data) {
+      const num = String(row.cells[cn] ?? "").trim();
+      const name = String(row.cells[cn2] ?? "").trim();
+      const major = String(row.cells[cm] ?? "").trim();
+      if (!num && !name) continue;
+      if (!ID_RE.test(num)) {
+        issues.push({ line: row.line, num, reason: "学号须为 8–12 位数字" });
+        continue;
+      }
+      if (!name || name.length > 32) {
+        issues.push({ line: row.line, num, reason: "姓名缺失或超过 32 字" });
+        continue;
+      }
+      if (seen.has(num)) {
+        issues.push({
+          line: row.line,
+          num,
+          reason: "重复学号（与第 " + seen.get(num) + " 行重复）",
+        });
+        continue;
+      }
+      seen.set(num, row.line);
+      if (!major) missingMajor++;
+      rows.push({ num, name, major: major ? major.slice(0, 64) : "未填写" });
+    }
+    if (rows.length > 500) {
+      issues.push({ line: 0, num: "", reason: "有效名单超过 500 人上限" });
+      return { rows: [], issues, skipped: issues.length, missingMajor };
+    }
+    return { rows, issues, skipped: issues.length, missingMajor };
+  }
+  function preview() {
+    const box = $("preview");
+    if (!box) return;
+    if (!importTable) {
+      box.textContent = "";
+      return;
+    }
+    const r = parse();
+    const parts = [
+      `<div><b>成功 ${r.rows.length} 行 / 跳过 ${r.skipped} 行</b>` +
+        (r.rows.length
+          ? ` · 专业未填写 ${r.missingMajor} 人（记为「未填写」）`
+          : "") +
+        "</div>",
+    ];
+    r.issues.slice(0, 20).forEach((it) => {
+      parts.push(
+        '<div style="color:#ae1026;background:#ffeded;padding:4px 8px;border-radius:6px;margin:4px 0">' +
+          (it.line ? "第 " + it.line + " 行" : "提示") +
+          (it.num ? " · 学号 " + esc(it.num) : "") +
+          " · " +
+          esc(it.reason) +
+          "</div>",
+      );
+    });
+    if (r.issues.length > 20)
+      parts.push(
+        "<div>…另有 " + (r.issues.length - 20) + " 行问题未逐条列出</div>",
+      );
+    box.innerHTML = parts.join("");
   }
   async function home() {
     pro.reset();
+    importTable = null;
     id = null;
     clearTimeout(timer);
     $("room").hidden = true;
     $("home").hidden = false;
     $("home").innerHTML =
       hero("我的课堂", "发起签到，和学生一起进入互动课堂。") +
-      `<div class=grid><section class=card><div class=row><h2>课堂记录</h2><small id=total></small></div><div id=list>正在同步…</div></section><section class=card><h2>新建课堂</h2><form id=create><label>课程名称<input required maxlength=50 id=course placeholder="例如：信息系统分析与设计"></label><label>扫码签到时长<select id=duration>${[2, 5, 10, 15, 30, 60].map((x) => "<option " + (x === 10 ? "selected" : "") + " value=" + x + ">" + x + " 分钟</option>").join("")}</select></label><details><summary>导入学生名单（可选）</summary><small>仅限名单内学生签到。支持学号、姓名、专业三列，第三列可空。</small><input type=file accept=".csv,.txt" id=file><textarea id=people rows=4 placeholder="学号,姓名,专业&#10;001,张同学"></textarea><small id=preview></small></details><button class="blue wide">创建并发起签到</button></form><p style="margin-top:18px">持有管理链接即可查看名单。请保密并隐藏地址栏。局域网 HTTP 仅限可信网络与模拟数据。</p><button id=save>复制管理链接</button></section></div>`;
+      `<div class=grid><section class=card><div class=row><h2>课堂记录</h2><small id=total></small></div><div id=list>正在同步…</div></section><section class=card><h2>新建课堂</h2><form id=create><label>课程名称<input required maxlength=50 id=course placeholder="例如：信息系统分析与设计"></label><label>扫码签到时长<select id=duration>${[2, 5, 10, 15, 30, 60].map((x) => "<option " + (x === 10 ? "selected" : "") + " value=" + x + ">" + x + " 分钟</option>").join("")}</select></label><details><summary>导入学生名单（可选）</summary><small>仅限名单内学生签到。学号须为 8–12 位数字；支持粘贴 / CSV / TXT / JSON / XLSX（旧版 .xls 请另存为 .xlsx），可调整列映射。</small><input type=file accept=".csv,.txt,.json,.xlsx,.xls" id=file><textarea id=people rows=4 placeholder="学号,姓名,专业&#10;2503408001,张同学,信息管理与信息系统"></textarea><div id="mapping" class="row" hidden></div><small id=preview></small></details><button class="blue wide">创建并发起签到</button></form><p style="margin-top:18px">持有管理链接即可查看名单。请保密并隐藏地址栏。局域网 HTTP 仅限可信网络与模拟数据。</p><button id=save>复制管理链接</button></section></div>`;
     $("list").insertAdjacentHTML(
       "beforebegin",
       '<input id="findCourse" placeholder="按课名、日期或课堂号查找">',
@@ -95,66 +333,68 @@ export default function client(extras) {
       if (!$("course").value.trim())
         $("course").value = "ISAD · " + date(Date.now());
       quick = true;
-      $("create").requestSubmit();
+      $("create").requestSubmit($("create").querySelector("button"));
     };
     $("save").onclick = () => copy(location.href);
     $("people").oninput = () => {
-      const lines = $("people")
-        .value.split(/\r?\n/)
-        .map((t) => t.trim().split(/[,，\t\s]+/));
-      const nums = lines.map((a) => a[0].toUpperCase());
-      const duplicates = lines
-        .map((r, i) =>
-          nums[i] && nums.indexOf(nums[i]) !== nums.lastIndexOf(nums[i])
-            ? '<div style="color:#ae1026;background:#ffeded">第 ' +
-              (i + 1) +
-              " 行 · 重复学号 " +
-              esc(r[0]) +
-              "</div>"
-            : "",
-        )
-        .join("");
-      if (duplicates) {
-        $("preview").innerHTML = duplicates;
+      if (!$("people").value.trim()) {
+        importTable = null;
+        renderMapping();
+        preview();
         return;
       }
-      try {
-        $("preview").textContent =
-          "有效名单 " +
-          parse().length +
-          " 人 · 专业未填写 " +
-          parse().filter((r) => r.major === "未填写").length +
-          " 人";
-      } catch (e) {
-        $("preview").textContent = e.message;
-      }
+      setImportTable(splitDelimited($("people").value), "粘贴文本");
     };
     $("file").onchange = async () => {
-      if ($("file").files[0]) {
-        $("people").value = await $("file").files[0].text();
-        $("people").oninput();
+      const f = $("file").files[0];
+      if (!f) return;
+      const name = f.name.toLowerCase();
+      try {
+        if (name.endsWith(".json")) {
+          const rows = rowsFromJson(JSON.parse(await f.text()));
+          $("people").value = "";
+          setImportTable(rows, f.name);
+        } else if (name.endsWith(".xlsx")) {
+          const rows = await readXlsxRows(await f.arrayBuffer());
+          $("people").value = "";
+          setImportTable(rows, f.name);
+        } else if (name.endsWith(".xls")) {
+          const rows = await readXlsLike(f);
+          $("people").value = "";
+          setImportTable(rows, f.name);
+        } else {
+          const text = await f.text();
+          $("people").value = text;
+          setImportTable(splitDelimited(text), f.name);
+        }
+        say("已读取 " + f.name);
+      } catch (err) {
+        say(err.message);
       }
     };
     $("create").onsubmit = async (e) => {
       e.preventDefault();
-      const btn = e.submitter;
-      btn.disabled = true;
+      const btn = e.submitter || e.target.querySelector("button");
+      if (btn) btn.disabled = true;
       try {
+        const checked = parse();
+        if (importTable && !checked.rows.length)
+          throw Error("没有可导入的有效名单行，请查看预览提示");
         const r = await api("create", {
           title: $("course").value,
           minutes: +$("duration").value,
-          roster: parse(),
+          roster: checked.rows,
         });
         enter(r.id);
         if (quick) {
           quick = false;
           autoShow = true;
         }
-      } catch (e) {
-        say(e.message);
+      } catch (err) {
+        say(err.message);
       } finally {
         quick = false;
-        btn.disabled = false;
+        if (btn) btn.disabled = false;
       }
     };
     const courses = await api("courses");
@@ -187,7 +427,8 @@ export default function client(extras) {
         `<form class=card id=enroll><label>姓名<input required maxlength=32 id=nameBox></label><label>学号<input required id=num maxlength=32></label><p>教师可查看姓名、学号、作答与发言。签到后请留在当前浏览器参与课堂。</p><label><input style="width:auto" type=checkbox id=remember> 私人设备记住我，下次扫码自动签到</label><button class="blue wide">签到并进入课堂</button></form>`;
       $("enroll").onsubmit = async (e) => {
         e.preventDefault();
-        e.submitter.disabled = true;
+        const btn = e.submitter || e.target.querySelector("button");
+        if (btn) btn.disabled = true;
         try {
           auth = { num: $("num").value.trim(), token: random() };
           await api("join", { name: $("nameBox").value.trim() });
@@ -202,7 +443,7 @@ export default function client(extras) {
           enter(id);
         } catch (err) {
           say(err.message);
-          e.submitter.disabled = false;
+          if (btn) btn.disabled = false;
         }
       };
       if (localStorage.cfProfile) {
@@ -210,7 +451,7 @@ export default function client(extras) {
         $("nameBox").value = profile.name;
         $("num").value = profile.num;
         $("remember").checked = true;
-        $("enroll").requestSubmit();
+        $("enroll").requestSubmit($("enroll").querySelector("button"));
       }
     } catch (e) {
       $("home").innerHTML =
@@ -219,6 +460,8 @@ export default function client(extras) {
   }
   function enter(room) {
     pro.reset();
+    failCount = 0;
+    delay = 2000;
     id = room;
     data = null;
     previous = "";
@@ -241,6 +484,8 @@ export default function client(extras) {
       if (room !== id || seq !== pollSeq) return;
       data = d;
       delay = 2000;
+      failCount = 0;
+      $("status").onclick = null;
       $("status").textContent =
         (teacher ? "" : "已签到 · ") +
         (d.finished ? "课堂已结束" : "同步于 " + clock(Date.now()));
@@ -248,14 +493,30 @@ export default function client(extras) {
       $("finish").hidden = !teacher || !!d.finished;
       pro.tick(d);
       const sig =
-        JSON.stringify({ ...d, now: 0, qr: null }) + tab + (d.ends > d.now);
+        JSON.stringify({ ...d, now: 0, qr: null }) +
+        tab +
+        (d.ends > d.now);
       if (previous !== sig) {
         render();
         previous = sig;
       }
     } catch (e) {
       delay = Math.min(30000, delay * 2);
-      $("status").textContent = "同步失败，正在重试 · " + e.message;
+      failCount++;
+      if (failCount >= 3) {
+        $("status").innerHTML =
+          '<button type="button" class="linkBtn">同步已暂停 · 点此重试</button> <small>' +
+          esc(e.message) +
+          "</small>";
+        $("status").onclick = () => {
+          failCount = 0;
+          delay = 2000;
+          poll();
+        };
+        return;
+      }
+      $("status").textContent =
+        "同步失败，正在重试（第 " + failCount + " 次）· " + e.message;
     }
     if (id === room && seq === pollSeq) timer = setTimeout(poll, delay);
   }
@@ -316,12 +577,24 @@ export default function client(extras) {
       { rows, roster, quizzes, calls, finished } = d;
     const last = quizzes.at(-1),
       open = last && !last.closed;
-    $("notice").innerHTML = d.called
-      ? card(
-          "轮到你了",
-          "老师在 " + clock(d.called) + " 点到了你，请准备回答。",
-        )
-      : "";
+    $("notice").innerHTML =
+      (d.called
+        ? card(
+            "轮到你了",
+            "老师在 " + clock(d.called) + " 点到了你，请准备回答。",
+          )
+        : "") +
+      (!teacher && d.slide
+        ? card(
+            "老师正在讲",
+            "第 " +
+              d.slide.index +
+              " / " +
+              d.slide.total +
+              " 页" +
+              (d.slide.title ? " · " + esc(d.slide.title) : ""),
+          )
+        : "");
     if (teacher)
       $("stats").innerHTML =
         '<div class="card row">' +
@@ -354,7 +627,7 @@ export default function client(extras) {
           rows
             .map(
               (r) =>
-                `<div class="record row">${label(r.num)}<small>${clock(r.ts)}</small></div>`,
+                `<div class="record row">${label(r.num)}<small>${clock(r.ts)} · ${esc(r.status || "正常")}${r.remark ? " · " + esc(r.remark) : ""}</small></div>`,
             )
             .join("") || empty("等待学生扫码签到"),
         ) +
@@ -469,7 +742,23 @@ export default function client(extras) {
       if (!finished)
         form =
           '<form class=card id=chat><label for=message>发弹幕 · 最多 160 字，每 2 秒一条</label><input id=message required maxlength=160 placeholder="输入问题或想法，按回车发送"><button class=blue>发送弹幕</button></form>';
-      panel = card(
+      const alertCard =
+        teacher && d.chatAlerts && d.chatAlerts.length
+          ? card(
+              "异常发言预警",
+              d.chatAlerts
+                .map(
+                  (a) =>
+                    esc(a.name || a.num || "教师") +
+                    "：近 60 秒 " +
+                    a.count +
+                    " 条" +
+                    (a.repeated > 1 ? "，相同内容重复 " + a.repeated + " 次" : ""),
+                )
+                .join("<br>"),
+            )
+          : "";
+      panel = alertCard + card(
         "课堂弹幕 · " + d.chat.length + (d.chatPaused ? " · 已暂停" : ""),
         (teacher ? action("wall","投屏弹幕墙","blue") + (finished ? "" : action(d.chatPaused ? "resumeChat" : "pauseChat", d.chatPaused ? "恢复发送" : "暂停发送")) : "<small>投屏不显示姓名，教师可查看发言人。</small>") +
         (d.chat
@@ -532,7 +821,37 @@ export default function client(extras) {
                 "</small></div>",
             )
             .join("") || empty("暂无记录"),
-        );
+        ) +
+        (() => {
+          const weak = data.quizzes
+            .map((q, i) => ({
+              i: i + 1,
+              rate: q.answers.length
+                ? q.answers.filter((a) => a.choice === q.correct).length /
+                  q.answers.length
+                : null,
+            }))
+            .filter((x) => x.rate != null && x.rate < 0.6);
+          const weakStu = results()
+            .filter((r) => r[3] > 0 && r[4] / r[3] < 0.5)
+            .map((r) => r[1] + "（" + r[4] + "/" + r[3] + "）");
+          const tips = [];
+          if (weak.length)
+            tips.push(
+              "建议重讲：" +
+                weak.map((x) => "第 " + x.i + " 题（正确率 " + Math.round(x.rate * 100) + "%）").join("、"),
+            );
+          if (weakStu.length) tips.push("需关注：" + weakStu.slice(0, 8).join("、"));
+          if (data.pulse && data.pulse[1] + data.pulse[2] > 0) {
+            const total = data.pulse.reduce((a, b) => a + b, 0);
+            if (total && (data.pulse[1] + data.pulse[2]) / total >= 0.35)
+              tips.push("课堂节奏偏快或需重讲，建议放慢并回顾上一知识点。");
+          }
+          return card(
+            "学情提示",
+            tips.length ? tips.map(esc).join("<br>") : "暂无薄弱项，整体作答正常。",
+          );
+        })();
     }
     if ($("formArea").dataset.template !== form) {
       $("formArea").innerHTML = form;
@@ -819,12 +1138,21 @@ export default function client(extras) {
     send(op, { uid: data.quizzes.at(-1)?.uid });
   });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && id && data) poll();
+    if (!document.hidden && id) {
+      failCount = 0;
+      delay = 2000;
+      poll();
+    }
   });
   if (teacher) {
     auth.key = location.hash.slice(1) || localStorage.teacher || random();
     localStorage.teacher = auth.key;
     location.hash = auth.key;
-    home().catch((e) => say(e.message));
+    const preRoom = new URLSearchParams(location.search).get("room");
+    if (preRoom) {
+      $("home").hidden = true;
+      $("room").hidden = false;
+      enter(preRoom);
+    } else home().catch((e) => say(e.message));
   } else student();
 }

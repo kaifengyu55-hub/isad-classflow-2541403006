@@ -22,6 +22,10 @@ export default `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name
 #cfWall section{position:absolute;inset:23% 0 4%;overflow:hidden}
 #cfWall section:empty:before{content:"在学生端打开「弹幕」，发送你的想法";display:block;text-align:center;margin-top:20vh;color:#b7cadc;font-size:clamp(17px,2vw,28px)}
 #cfWall article{position:absolute;left:100%;translate:0 -50%;width:max-content;white-space:nowrap;padding:6px 22px;border-radius:99px;color:var(--tone);background:#ffffff0d;border:1px solid #ffffff24;font:bold clamp(20px,2.2vw,36px)/1.4 system-ui;animation:drift 10s linear both;pointer-events:none}#chat input{margin:10px 0}.cfHide{padding:6px 14px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #2e57dd;outline-offset:2px}
+.linkBtn{border:0;background:#fff0d6;color:#7a4a00;min-height:32px;padding:4px 10px;border-radius:8px;font-weight:600;cursor:pointer}
+@media(max-width:760px){button,input,select,textarea{min-height:44px}.tabs button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
 <header><nav><strong><svg width="38" height="38" viewBox="0 0 40 40"><rect width="38" height="38" rx="12" fill="#315be8"/><path d="M8 15L19 9L31 15L19 21Z M11 21L19 26L28 21" stroke="white" stroke-width="2.6" fill="none" stroke-linejoin="round"/></svg> Class<em>Flow</em> 云课堂</strong><span id=role class=pill>教师工作台</span></nav></header>
 <div id=msg role=alert></div><main><div id=home></div><div id=room hidden><div class=row><button id=back>全部课堂</button><span id=status></span><button id=finish class=warn>结束课堂</button></div><h1 id=title style="margin-top:18px"></h1><div id=notice></div><div id=stats></div><div class=tabs id=tabs></div><div id=formArea></div><div id=panel></div></div></main>

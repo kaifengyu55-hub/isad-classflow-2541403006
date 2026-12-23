@@ -104,6 +104,11 @@ export function records(DB, id) {
         .filter((e) => e.num === r.num)
         .at(-1)?.val ||
       (marks.some((m) => m.num === r.num) ? "正常" : "未签到"),
+    remark: clean(
+      by("remark")
+        .filter((e) => e.num === r.num)
+        .at(-1)?.val || "",
+    ),
   }));
   const questions = by("quiz").map((e) => ({
     uid: e.uid,
@@ -215,7 +220,8 @@ export function storeFor(DB, root = ".") {
         job.timer.unref();
         jobs.set(id, job);
       }
-      if (mode === "push") return Response.json(await push(pack.publicFiles));
+      // 推送脱敏后的完整可读 7 文件版（保留清洗后的题干、选项、弹幕与正确答案），而非只剩索引的裁剪版。
+      if (mode === "push") return Response.json(await push(pack.local));
       return Response.json(
         (mode === "auto" ? "每 3 分钟自动归档 · " : "已保存到 ") + pack.path,
       );
