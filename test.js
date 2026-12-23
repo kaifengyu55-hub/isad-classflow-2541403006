@@ -20,16 +20,16 @@ const d = await call("state", { key, id });
 assert.equal(d.link, "https://example.org/?join=" + id);
 assert.equal(d.qr.length, d.size * d.size);
 assert.equal((await call("info", { id })).title, "数学");
-const student = { token: crypto.randomUUID(), id, name: "测试", num: "001" };
+const student = { token: crypto.randomUUID(), id, name: "测试", num: "2503408001" };
 await call("join", student);
 await call("join", student, 409);
 assert.equal((await call("state", { key, id })).rows.length, 1);
 assert.equal((await call("courses", { key: crypto.randomUUID() })).length, 0);
 await call("close", { key, id });
-await call("join", { ...student, num: "002" }, 410);
+await call("join", { ...student, num: "2503408002" }, 410);
 const roster = [
-  { num: "001", name: "甲" },
-  { num: "002", name: "乙" },
+  { num: "2503408001", name: "甲" },
+  { num: "2503408002", name: "乙" },
 ];
 const config = { key, title: "云课堂", minutes: 10, roster };
 await call("create", { ...config, roster: [roster[0], roster[0]] }, 400);

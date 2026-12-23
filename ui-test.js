@@ -36,7 +36,7 @@ assert.equal(t("#title").textContent, "课堂");
 const id = DB.prepare("SELECT id FROM lessons").first().id;
 const [s, v] = ui(url + "?join=" + id);
 await delay();
-s("#num").value = "100";
+s("#num").value = "2503408001";
 s("#nameBox").value = "甲";
 s("#enroll button").click();
 await delay();
