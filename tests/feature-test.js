@@ -1,8 +1,8 @@
 // feature-test.js — 新增功能单元验证（内存 SQLite，本地，无外网/无生产写入）
 import assert from "node:assert/strict";
-import app from "./app.js";
-import { database } from "./local.js";
-import { records } from "./records.js";
+import app from "../app.js";
+import { database } from "../local.js";
+import { records } from "../records.js";
 
 const DB = database(":memory:");
 const key = crypto.randomUUID();

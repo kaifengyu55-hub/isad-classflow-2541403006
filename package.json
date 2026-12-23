@@ -4,10 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test test.js",
+    "test": "node --test tests/test.js",
     "start": "node local.js",
     "build": "node build.js",
-    "verify": "npm test && npm run build && node lan-test.js && node pro-test.js && node ui-test.js && node feature-test.js && node import-test.js && node ui2-test.js && node embed-test.js && node draft-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js"
+    "verify": "npm test && npm run build && node tests/lan-test.js && node tests/pro-test.js && node tests/ui-test.js && node tests/feature-test.js && node tests/import-test.js && node tests/ui2-test.js && node tests/embed-test.js && node tests/draft-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js"
   },
   "keywords": [],
   "author": "",

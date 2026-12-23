@@ -1,9 +1,9 @@
 // embed-test.js — 数字教材嵌入组件（/textbook/ch01 + /embed.js + /v3/practice）DOM 验证
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import app from "./dist/server/index.js";
-import { database } from "./local.js";
-import { embedScript } from "./embed.js";
+import app from "../dist/server/index.js";
+import { database } from "../local.js";
+import { embedScript } from "../embed.js";
 const DB = database(":memory:"),
   url = "https://test.org/";
 const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));

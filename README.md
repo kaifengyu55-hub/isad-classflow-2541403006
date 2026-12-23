@@ -15,7 +15,7 @@
 - A5 同网扫码与短地址、按最少点名次数抽取、单题防重答。仅虚构课堂的七份记录样例在 classroom-data/ISAD-MOCK。
 - D1–D8 文档（[01](01-规划与可行性.md) · [02](02-需求分析.md) · [03](03-总体设计.md) · [04](04-详细设计.md) · [05 运行卡](05-实施成果/README.md) · [06 测试](06-测试报告.md) · [07 部署](07-部署交付.md) · [08 AI](08-AI交互过程证明.md)）已按当前局域网版（Node.js + SQLite、`/v3/*` 接口、5 张表）真实代码重写；`05-实施成果/` 中的 classflow.js、classflow-cloud.js 与 demo-sandbox.html 保留为前期方案与兼容演示。原沙箱的部分导入格式、手工六态考勤等未移植到局域网版，差异见 CHANGELOG 与 01 文档。不要用本考试版连接生产云库或老师生产仓库。
 - 2026-12-23 补齐：名单 8–12 位学号/列映射/JSON/XLSX/成功跳过汇总、六态考勤与备注、A2 失败 3 次停止空转、PPT 外链面板与课件翻页联动、数字教材注入组件 `/embed.js` + `/textbook/<chapter>`、异常发言预警与学情提示、本地预设点评/题目草稿（不调用外部 AI，教师修改后使用）、完整可读脱敏归档推送、无障碍/移动端样式及两处 `requestSubmit` 修复（`/v3/*` 共 25 个 op，见 `03-总体设计.md` §5.2）。
-- 开发复验采用 `npm ci`、`npm run verify`（含 `feature-test.js`、`import-test.js`、`ui2-test.js`、`embed-test.js`）与独立验收 `node exam-e2e.js`（日志：`05-实施成果/verification.txt`、`05-实施成果/exam-e2e.log`）。CI 仅本地测试和打包。历史 archive.js、github.sh 面向旧部署，不用于本次演示。不要运行旧版云端上传或生产部署；归档推送目标可用 `CLASSFLOW_ARCHIVE_REPO/BRANCH/BASE_BRANCH` 覆盖（默认值不变）。
+- 开发复验采用 `npm ci`、`npm run verify`（含 `tests/feature-test.js`、`tests/import-test.js`、`tests/ui2-test.js`、`tests/embed-test.js`）与独立验收 `node exam-e2e.js`（日志：`05-实施成果/verification.txt`、`05-实施成果/exam-e2e.log`）。CI 仅本地测试和打包。历史 archive.js、github.sh 面向旧部署，不用于本次演示。不要运行旧版云端上传或生产部署；归档推送目标可用 `CLASSFLOW_ARCHIVE_REPO/BRANCH/BASE_BRANCH` 覆盖（默认值不变）。
 
 ## 交付状态
 当前为可运行演示成品，现场记录与原始 AI 附件尚需本人核实补齐。按题面先演示，再由本人提交 Issue。禁止伪造验证结果、记录或时间。

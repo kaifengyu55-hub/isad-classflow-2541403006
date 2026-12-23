@@ -1,5 +1,5 @@
-import { database } from "./local.js";
-import app from "./app.js";
+import { database } from "../local.js";
+import app from "../app.js";
 import assert from "node:assert/strict";
 const DB = database(":memory:"),
   key = crypto.randomUUID();

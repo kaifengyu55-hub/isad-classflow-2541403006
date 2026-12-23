@@ -15,8 +15,8 @@
 | `extras.js` | 课件 `page()` 通过 `send("slide", …)` 翻页联动；考勤卡片六态下拉 + 备注输入；新增「复制 PPT 外链」；题库章节加「本地嵌入页」链接；归档推送文案改为完整可读脱敏版 |
 | `page.js` | 增加 `:focus-visible` 焦点环、移动端控件最小高度 44px、`prefers-reduced-motion` 降速、`.linkBtn` 样式 |
 | `records.js` | 归档 `roster.json` 增加 `remark`；`push` 从裁剪版 `publicFiles` 改为脱敏后可读完整版 `pack.local`（保留清洗后的题干、选项、答案与弹幕文本） |
-| `test.js`、`ui-test.js` | 适配 8–12 位学号测试数据 |
-| `feature-test.js`、`import-test.js`、`ui2-test.js`、`embed-test.js`（新增） | 覆盖新增功能：学号/六态/联动/预警/嵌入/归档、导入与列映射/XLSX/JSON、按钮/自动签到/PPT 面板/降级、教材嵌入组件 |
+| `test.js`、`tests/ui-test.js` | 适配 8–12 位学号测试数据 |
+| `tests/feature-test.js`、`tests/import-test.js`、`tests/ui2-test.js`、`tests/embed-test.js`（新增） | 覆盖新增功能：学号/六态/联动/预警/嵌入/归档、导入与列映射/XLSX/JSON、按钮/自动签到/PPT 面板/降级、教材嵌入组件 |
 | `package.json` | `verify` 加入上述 4 个新测试 |
 | `05-实施成果/classroom.cjs`、`05-实施成果/embed.js`、`verification.txt`、`exam-e2e.log` | 重建产物与真实日志刷新 |
 | `01/02/03/04/05/06 文档与 README` | 同步更新需求、接口（25 个 `/v3/*` op）、事件类型、归档字段、嵌入与 PPT 方案、测试记录；`07`/`08` 未改动（保留现场与人工补录占位） |
@@ -41,9 +41,9 @@ node exam-e2e.js # 退出码 0：8 项检查全 PASS
 
 - `extras.js`：新增 `QUESTION_DRAFTS`（6 道预置 ISAD 单选题）与 `localComment(d)`（按签到、正确率、薄弱题、脉搏、异常发言套用本地预设语言生成教师点评草稿，文末注明「本地预设模板生成，未调用外部 AI」）；报告页新增「生成点评草稿 / 复制点评草稿」卡片（`#draftBox`）。
 - `client.js`：发题表单新增「填入预设题目草稿」按钮（`data-pro="draftq"`），自动填入题干、选项与正确答案，教师可修改后发布。
-- `draft-test.js`（新增）：jsdom 验证点评草稿生成/复制、题目草稿填入与按钮文案；`package.json` 的 `verify` 已加入该测试。
+- `tests/draft-test.js`（新增）：jsdom 验证点评草稿生成/复制、题目草稿填入与按钮文案；`package.json` 的 `verify` 已加入该测试。
 - 文档：`02`（FR-13）、`04`（§4.3）、`05-实施成果/README.md`、`06`（2.4 新增输出与 TC-21）与根 `README.md` 同步补充；`07`/`08` 未改动。
-- 验证：`npm run verify` 退出码 0（含 `draft-test.js`）、`node exam-e2e.js` 8/8。
+- 验证：`npm run verify` 退出码 0（含 `tests/draft-test.js`）、`node exam-e2e.js` 8/8。
 
 ## [2026-12-22] 归档配置外置与脱敏正则修正（本次补全）
 
@@ -69,7 +69,7 @@ node exam-e2e.js                                                           # 8 �
 npm run verify                                                             # 全部 PASS（日志：05-实施成果/verification.txt）
 ```
 
-`exam-e2e.js` 实测覆盖：① 开课与重复学号 400 拦截；② 学生签到、姓名不符 403、重复签到 409；③ 发题、答案隔离、收题公布与重复作答 409；④ 公平点名最小次数轮转、连续两次不同人、`mulberry(seed)` 复算一致；⑤ 弹幕 2 秒限频 400、越权 403、教师隐藏、暂停/恢复；⑥ 本地 7 份归档文件生成与字段/脱敏校验；⑦ 环境变量覆盖仓库/分支生效、未设置时回退默认值；⑧ 打包产物包含新逻辑且不再含旧 `\d{6,}` 正则。`npm run verify` 中 `test.js` 1/1、`lan-test.js`、`pro-test.js`、`ui-test.js`、`test-classflow.js` 21/21、`audit-security.js`（0 错误）全部通过。
+`exam-e2e.js` 实测覆盖：① 开课与重复学号 400 拦截；② 学生签到、姓名不符 403、重复签到 409；③ 发题、答案隔离、收题公布与重复作答 409；④ 公平点名最小次数轮转、连续两次不同人、`mulberry(seed)` 复算一致；⑤ 弹幕 2 秒限频 400、越权 403、教师隐藏、暂停/恢复；⑥ 本地 7 份归档文件生成与字段/脱敏校验；⑦ 环境变量覆盖仓库/分支生效、未设置时回退默认值；⑧ 打包产物包含新逻辑且不再含旧 `\d{6,}` 正则。`npm run verify` 中 `test.js` 1/1、`tests/lan-test.js`、`tests/pro-test.js`、`tests/ui-test.js`、`test-classflow.js` 21/21、`audit-security.js`（0 错误）全部通过。
 
 ---
 
@@ -151,7 +151,7 @@ npm run verify                                                             # 全
 
 ### 10. 测试、安全扫描与运维材料
 
-- 自动化：`test.js`（内存 SQLite API 单元测试）、`lan-test.js`（真实启动 `classroom.cjs` + jsQR 解二维码 + HTTP 全流程）、`pro-test.js`（公平点名/截止时间/归档与模拟 GitHub 提交）、`ui-test.js`（jsdom 教师/学生端 DOM）、`exam-e2e.js`（本次独立验收）、`05-实施成果/test-classflow.js`（旧版功能回归 21 项）、`05-实施成果/audit-security.js`（D1–D8 存在性与零明文/零 PAT/零 `console.log` 扫描）、`exam-check.js`（现场核验页 7 项勾选门禁导出）。
+- 自动化：`test.js`（内存 SQLite API 单元测试）、`tests/lan-test.js`（真实启动 `classroom.cjs` + jsQR 解二维码 + HTTP 全流程）、`tests/pro-test.js`（公平点名/截止时间/归档与模拟 GitHub 提交）、`tests/ui-test.js`（jsdom 教师/学生端 DOM）、`exam-e2e.js`（本次独立验收）、`05-实施成果/test-classflow.js`（旧版功能回归 21 项）、`05-实施成果/audit-security.js`（D1–D8 存在性与零明文/零 PAT/零 `console.log` 扫描）、`exam-check.js`（现场核验页 7 项勾选门禁导出）。
 - CI：`.github/workflows/ci.yml` 在 `ubuntu-latest` 运行 `npm ci && npm run verify`，并在 `release(lan-v1.1.0)` / `build(updater)` 前缀提交时构建离线包/上传 Release（仅仓库自动化的既有流程，本次未触发）。
 - 运维材料：`05-实施成果/README.md`（运行卡、环境变量、目录说明）、`05-实施成果/verification.txt`（全量回归输出）、`05-实施成果/exam-e2e.log`（独立验收输出）、`现场核验.html`（现场逐项勾选与导出）、`ClassFlow-Update.cmd`（Windows 更新校验；CI 中按旧产物哈希 `4ebc0df…` 校验的流程未随本次改动调整，若发布新离线包需同步更新哈希）。
 
@@ -163,7 +163,7 @@ npm run verify                                                             # 全
 | --- | --- | --- |
 | `v2.0.0` 2026-12-15 | 面向老师原版静态页的首轮改造：A1 名单校验、A2 轮询熔断、A3 加盐哈希/一次性课堂码、A4 统计与 CSV、A5 可复现点名与 7 文件入仓规范（`05-实施成果/classflow.js`、`classflow-cloud.js`、`demo-sandbox.html`） | `node 05-实施成果/test-classflow.js` 12/12 PASS；`audit-security.js` 0 错误 |
 | `v2.1.0`–`v2.4.0` 2026-12-18 | 限时答题倒计时、多题学情驾驶舱、个人成绩单、课堂脉搏/举手、100 题题库与教材链接、课堂破冰、课件播放与离线二维码、个人仓库自动归档开关 | `test-classflow.js` 21/21 PASS；`audit-security.js` 0 错误 |
-| `exam-lan` 2026-12-19 | 局域网重构：`local.js` + `app.js` + `records.js` + `client.js` + `extras.js` + `page.js`；5 张 SQLite 表；`/v3/*` 接口；二维码/短链/健康检查；投屏弹幕墙与教师隐藏/暂停；`verification.txt` | `npm run verify` 全部 PASS；`lan-test.js`、`ui-test.js` 等 PASS |
+| `exam-lan` 2026-12-19 | 局域网重构：`local.js` + `app.js` + `records.js` + `client.js` + `extras.js` + `page.js`；5 张 SQLite 表；`/v3/*` 接口；二维码/短链/健康检查；投屏弹幕墙与教师隐藏/暂停；`verification.txt` | `npm run verify` 全部 PASS；`tests/lan-test.js`、`tests/ui-test.js` 等 PASS |
 | `2026-12-22` 本次补全 | 归档仓库/分支环境变量化、`clean()` 正则修正、重建 `classroom.cjs`、新增 `exam-e2e.js` 与真实日志、按真实代码重写 D1–D4/D6–D8/运行卡/CHANGELOG、更新 `.gitignore` | `node exam-e2e.js` 8/8 PASS；`npm run verify` 全部 PASS（见 `05-实施成果/verification.txt`） |
 
 ## 三、本次建议的语义化提交信息（待确认后手动提交，不自动 push）

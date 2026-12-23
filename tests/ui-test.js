@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import app from "./dist/server/index.js";
-import { database } from "./local.js";
+import app from "../dist/server/index.js";
+import { database } from "../local.js";
 const DB = database(":memory:"),
   url = "https://test.org/";
 const html = await (await app.fetch(new Request(url), { DB })).text();

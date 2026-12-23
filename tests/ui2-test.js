@@ -1,8 +1,8 @@
 // ui2-test.js — 修复后的快捷按钮、记住我自动签到、PPT 外链面板与翻页联动、轮询降级
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import app from "./dist/server/index.js";
-import { database } from "./local.js";
+import app from "../dist/server/index.js";
+import { database } from "../local.js";
 const DB = database(":memory:"),
   url = "https://test.org/";
 const html = await (await app.fetch(new Request(url), { DB })).text();

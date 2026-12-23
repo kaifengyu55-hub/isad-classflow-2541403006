@@ -33,7 +33,7 @@
 | --- | --- |
 | `classroom.cjs` | **当前主交付程序**（由根目录源码经 `build.js` 打包） |
 | `Start.cmd` / `Start.command` | Windows / macOS 启动脚本（需配套 `runtime/` 或系统 Node） |
-| `verification.txt` | 本次 `npm run verify` 真实终端输出（含 `test.js`、`lan-test.js`、`pro-test.js`、`ui-test.js`、`test-classflow.js`、`audit-security.js`） |
+| `verification.txt` | 本次 `npm run verify` 真实终端输出（含 `test.js`、`tests/lan-test.js`、`tests/pro-test.js`、`tests/ui-test.js`、`test-classflow.js`、`audit-security.js`） |
 | `exam-e2e.log` | 独立验收脚本 `exam-e2e.js` 的真实运行日志（8 项检查全通过） |
 | `embed.js` | 数字教材注入组件（`embed.js` 源码导出；由 `build.js` 生成，也可复制到教材页 `<script src="/embed.js" data-chapter="ch01">`） |
 | `THIRD-PARTY.txt` | 第三方依赖许可说明 |
@@ -60,7 +60,7 @@
 ## 五、测试与复核
 
 - 独立验收：`node exam-e2e.js`（使用临时目录的 SQLite 与虚构名单 90000001/90000002，启动本地 `127.0.0.1` 服务，覆盖开课、重复学号拦截、签到、防重答、点名种子复算、弹幕限频/隐藏、7 文件归档、环境变量覆盖；日志见 `exam-e2e.log`）。
-- 全量回归：`npm run verify`（见 `verification.txt`；包含 `feature-test.js`、`import-test.js`、`ui2-test.js`、`embed-test.js` 四个新增测试，覆盖导入、六态考勤、翻页联动、预警、嵌入组件、完整归档与降级）。
+- 全量回归：`npm run verify`（见 `verification.txt`；包含 `tests/feature-test.js`、`tests/import-test.js`、`tests/ui2-test.js`、`tests/embed-test.js` 四个新增测试，覆盖导入、六态考勤、翻页联动、预警、嵌入组件、完整归档与降级）。
 - 更多运行约束、回滚与监控指标见仓库根目录 `07-部署交付.md`；测试用例与缺陷修复见 `06-测试报告.md`。
 
 ## 六、连不上时

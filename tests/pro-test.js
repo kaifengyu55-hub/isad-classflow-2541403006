@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { database } from "./local.js";
-import app, { mulberry } from "./app.js";
-import { records, storeFor, push } from "./records.js";
+import { database } from "../local.js";
+import app, { mulberry } from "../app.js";
+import { records, storeFor, push } from "../records.js";
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
