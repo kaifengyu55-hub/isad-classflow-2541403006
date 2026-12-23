@@ -1,5 +1,5 @@
-[INFO] 临时工作目录 C:\Users\32119\AppData\Local\Temp\cf-exam-e2e-0bweiI
-[INFO] 本地服务 http://127.0.0.1:38279（仅本机回环地址）
+[INFO] 临时工作目录 C:\Users\32119\AppData\Local\Temp\cf-exam-e2e-y7MDmB
+[INFO] 本地服务 http://127.0.0.1:38689（仅本机回环地址）
 [PASS] 01 开课成功且重复学号名单被 400 拦截
 [PASS] 02 学生签到、名单姓名校验与重复签到拦截
 [PASS] 03 发题、答案隔离、收题公布与防重复作答（409）

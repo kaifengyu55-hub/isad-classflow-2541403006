@@ -1,19 +1,18 @@
-SYNTAX_OK records.js app.js local.js
 
 > diandao@1.0.0 verify
-> npm test && npm run build && node lan-test.js && node pro-test.js && node ui-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js
+> npm test && npm run build && node lan-test.js && node pro-test.js && node ui-test.js && node feature-test.js && node import-test.js && node ui2-test.js && node embed-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js
 
 
 > diandao@1.0.0 test
 > node --test test.js
 
 TAP version 13
-# (node:13876) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (node:21976) ExperimentalWarning: SQLite is an experimental feature and might change at any time
 # (Use `node --trace-warnings ...` to show where the warning was created)
 # Subtest: test.js
 ok 1 - test.js
   ---
-  duration_ms: 447.036
+  duration_ms: 430.9246
   type: 'test'
   ...
 1..1
@@ -24,25 +23,43 @@ ok 1 - test.js
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 462.3679
+# duration_ms 446.853
 
 > diandao@1.0.0 build
 > node build.js
 
-(node:31752) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(node:31808) ExperimentalWarning: SQLite is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 PASS 01-03 QR decode, student HTTP page, short URL redirect
 PASS 04-06 roster, duplicate rejection, teacher isolation
 PASS danmaku permissions, pause, hide, resume
 PASS 07-12 expired link, answer privacy, duplicate answer, reveal, fair calls, 1/2 correct
-(node:24064) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(node:27860) ExperimentalWarning: SQLite is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 PASS 20 votes, queue, attendance exclusion, Mulberry32, 100 questions, server deadlines, archive and mock GitHub commit
-(node:11604) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(node:32648) ExperimentalWarning: SQLite is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 PASS teacher/student DOM, empty state, option rates, quiz CSV, score report
 PASS student danmaku, safe wall, moderation
 PASS pace warning, hand queue, image PPTX, projection, bank push, countdown, SVG
+(node:26756) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS 学号规则、六态考勤备注、翻页联动、异常发言预警、随堂练/教材嵌入、完整归档字段
+(node:33928) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS 粘贴名单：成功3/跳过2、重复行号高亮、学号格式行号提示、专业缺省统计
+PASS 表头识别与列映射切换生效
+PASS JSON 名单导入与非法行提示
+PASS XLSX 导入、列映射提交与落库名单（2 人，专业缺省为「未填写」）
+(node:2424) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS 一键开课并放映（requestSubmit 传 submitter 修复）
+PASS 记住我自动签到（自动提交并生成票据）
+PASS PPT 外链面板直达课堂 + 课件翻页联动（slide 事件与 state.slide）
+PASS 轮询连续失败 3 次后停止空转、显示重试并在恢复后补拉
+(node:6428) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS 数字教材嵌入组件：/embed.js 注入、随堂练拉题、即时判分与下一题
 === ClassFlow v2.0 自动化测试开始 ===
 [PASS] TC-01 A1 名单解析与缺失专业自动补全「未填写」
 [PASS] TC-02 A1 重复学号检测与非法学号（非 8-12 位数字）行号提示
