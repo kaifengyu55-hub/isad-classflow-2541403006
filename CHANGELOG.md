@@ -2,6 +2,41 @@
 
 本文件按**功能模块**记录当前交付（ClassFlow 局域网考试版，`exam-lan` 分支，Node.js + SQLite）相对于老师原版静态网页 ClassFlow v1.0（`classflow.js` + `classflow-cloud.js` 静态站点原型）的全部改动；并保留各历史版本摘要。当前主入口为 `05-实施成果/classroom.cjs`（源码：根目录 `app.js`、`local.js`、`records.js`、`client.js`、`extras.js`、`page.js`）。
 
+## [2026-12-23] 功能补齐：A1/A2、方向 1/3/4、预警与无障碍
+
+### 改动文件与内容
+
+| 文件 | 改动 |
+| --- | --- |
+| `app.js` | 学号校验收紧为 `^\d{8,12}$`；新增公开 `practice`、教师 `slide`/`remark` 操作；`status` 扩展为六态（正常/请假/缺勤/迟到/早退/其他）；点名候选改为排除请假/缺勤；`state` 增加 `slide`、`chatAlerts`（教师）与 `remark`；新增 `GET /embed.js`、`GET /textbook/<chapter>` |
+| `embed.js`（新增） | 教材注入组件 `embedScript`（`window.ClassFlowEmbed` 独立命名空间、右下角随堂练）、`textbookHtml()`、`practiceQuestions()` |
+| `build.js` | 构建时额外输出 `05-实施成果/embed.js` |
+| `client.js` | 名单导入重写（8–12 位学号校验、逐行问题行号与「成功 N / 跳过 M」、表头识别与列映射、粘贴/CSV/TXT/JSON/XLSX 及 HTML/文本型 .xls）；`poll()` 连续失败 3 次停止调度并显示重试按钮；修复「一键开课并放映」与「记住我自动签到」的 `requestSubmit` 问题；学生端显示课件页码、教师端显示异常发言预警与学情提示；支持 `?room=<id>` 直接进入课堂（PPT 外链面板） |
+| `extras.js` | 课件 `page()` 通过 `send("slide", …)` 翻页联动；考勤卡片六态下拉 + 备注输入；新增「复制 PPT 外链」；题库章节加「本地嵌入页」链接；归档推送文案改为完整可读脱敏版 |
+| `page.js` | 增加 `:focus-visible` 焦点环、移动端控件最小高度 44px、`prefers-reduced-motion` 降速、`.linkBtn` 样式 |
+| `records.js` | 归档 `roster.json` 增加 `remark`；`push` 从裁剪版 `publicFiles` 改为脱敏后可读完整版 `pack.local`（保留清洗后的题干、选项、答案与弹幕文本） |
+| `test.js`、`ui-test.js` | 适配 8–12 位学号测试数据 |
+| `feature-test.js`、`import-test.js`、`ui2-test.js`、`embed-test.js`（新增） | 覆盖新增功能：学号/六态/联动/预警/嵌入/归档、导入与列映射/XLSX/JSON、按钮/自动签到/PPT 面板/降级、教材嵌入组件 |
+| `package.json` | `verify` 加入上述 4 个新测试 |
+| `05-实施成果/classroom.cjs`、`05-实施成果/embed.js`、`verification.txt`、`exam-e2e.log` | 重建产物与真实日志刷新 |
+| `01/02/03/04/05/06 文档与 README` | 同步更新需求、接口（25 个 `/v3/*` op）、事件类型、归档字段、嵌入与 PPT 方案、测试记录；`07`/`08` 未改动（保留现场与人工补录占位） |
+
+### 验证命令与实测结果（2026-12-23）
+
+```bash
+npm run verify   # 退出码 0：test.js 1/1、lan-test、pro-test、ui-test、feature-test、import-test、ui2-test、embed-test、旧版 21 项、安全扫描 0 错误
+node exam-e2e.js # 退出码 0：8 项检查全 PASS
+```
+
+关键新增输出：`PASS 学号规则、六态考勤备注、翻页联动、异常发言预警、随堂练/教材嵌入、完整归档字段`；`PASS 粘贴名单：成功3/跳过2…`；`PASS XLSX 导入、列映射提交与落库名单（2 人，专业缺省为「未填写」）`；`PASS 一键开课并放映…`；`PASS 记住我自动签到…`；`PASS PPT 外链面板直达课堂 + 课件翻页联动…`；`PASS 轮询连续失败 3 次后停止空转…`；`PASS 数字教材嵌入组件…`。完整日志见 `05-实施成果/verification.txt`。
+
+### 已知边界（未做即如实声明）
+
+- 未做成原生 Office/WPS 任务窗格插件：方向 3 采用题目允许的「外链面板」+ 浏览器课件翻页联动；真实 PowerPoint 中超链接打开面板的截图需现场演示补充。
+- 未直接修改老师 `html教材/` 源文件（仓库内无该目录）：方向 4 提供可注入脚本 `/embed.js` 与本地演示页 `/textbook/<chapter>`，实际教材页需本人加一行 `<script>` 或同源部署。
+- 旧版 OLE 二进制 `.xls` 无法在前端解析，提示另存为 `.xlsx`/CSV；HTML/文本型 `.xls` 可读取。
+- 无障碍/375px 为 CSS 与 jsdom 层面改进，尚无真实手机截图。
+
 ## [2026-12-22] 归档配置外置与脱敏正则修正（本次补全）
 
 ### 改动文件、原因与内容
