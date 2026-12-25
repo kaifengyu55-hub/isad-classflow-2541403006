@@ -6,21 +6,21 @@
   var state = { open: false, idx: 0, chosen: null, done: 0, data: null, loading: false, error: "" };
   var style = document.createElement("style");
   style.textContent =
-    "#cf-embed-btn{position:fixed;right:20px;bottom:20px;z-index:2147483000;min-height:48px;padding:12px 20px;border:0;border-radius:12px;background:#3b5bdb;color:#fff;font:600 14px/1 system-ui,'Microsoft YaHei',sans-serif;box-shadow:0 10px 26px rgba(59,91,219,.34);cursor:pointer}" +
-    "#cf-embed-btn:hover{background:#2f4ac0}" +
-    "#cf-embed-btn:focus-visible,#cf-embed-panel button:focus-visible{outline:3px solid #f59f00;outline-offset:2px}" +
-    "#cf-embed-panel{position:fixed;right:20px;bottom:80px;z-index:2147483000;width:min(430px,calc(100vw - 24px));max-height:78vh;overflow:auto;background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 18px 48px rgba(15,23,42,.2);padding:20px;font:14px/1.6 system-ui,'Microsoft YaHei',sans-serif}" +
+    "#cf-embed-btn{position:fixed;right:20px;bottom:20px;z-index:2147483000;min-height:48px;padding:12px 18px;border:1px solid #262a30;border-left:4px solid #14b8a6;border-radius:8px;background:#121417;color:#fff;font:600 14px/1 system-ui,'Microsoft YaHei',sans-serif;box-shadow:0 12px 28px rgba(0,0,0,.28);cursor:pointer}" +
+    "#cf-embed-btn:hover{background:#1d2126}" +
+    "#cf-embed-btn:focus-visible,#cf-embed-panel button:focus-visible{outline:2.5px solid #0f766e;outline-offset:2px}" +
+    "#cf-embed-panel{position:fixed;right:20px;bottom:80px;z-index:2147483000;width:min(430px,calc(100vw - 24px));max-height:78vh;overflow:auto;background:#fff;color:#141517;border:1px solid #c4c4bc;border-top:4px solid #0f766e;border-radius:10px;box-shadow:0 20px 52px rgba(0,0,0,.22);padding:20px;font:14px/1.6 system-ui,'Microsoft YaHei',sans-serif}" +
     "#cf-embed-panel[hidden]{display:none}" +
     "#cf-embed-panel h2{font-size:16px;margin:0 0 4px;padding-right:64px}" +
-    "#cf-embed-panel .cf-sub{color:#64748b;font-size:12px;margin:0 0 12px}" +
-    "#cf-embed-panel .cf-close{position:absolute;top:14px;right:14px;min-height:32px;padding:4px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafd;color:#475569;cursor:pointer}" +
-    "#cf-embed-panel .cf-q{font-weight:600;margin:8px 0 12px;font-size:15px}" +
-    "#cf-embed-panel .cf-opt{display:block;width:100%;text-align:left;min-height:44px;margin:6px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;color:#0f172a;cursor:pointer;font:inherit}" +
-    "#cf-embed-panel .cf-opt:hover:not(:disabled){border-color:#3b5bdb;background:#eef2ff}" +
-    "#cf-embed-panel .cf-opt.ok{border-color:#0ca678;background:#e6fcf5;color:#087f5b;font-weight:600}" +
-    "#cf-embed-panel .cf-opt.bad{border-color:#dc2626;background:#fee2e2;color:#b91c1c}" +
-    "#cf-embed-panel .cf-fb{margin:12px 0 4px;padding:10px 12px;border-radius:10px;background:#f8fafd;border:1px solid #e2e8f0;font-size:13px}" +
-    "#cf-embed-panel .cf-next{min-height:42px;margin-top:10px;padding:8px 16px;border:0;border-radius:10px;background:#3b5bdb;color:#fff;font-weight:600;cursor:pointer}";
+    "#cf-embed-panel .cf-sub{color:#71757f;font-size:12px;margin:0 0 12px}" +
+    "#cf-embed-panel .cf-close{position:absolute;top:14px;right:14px;min-height:32px;padding:4px 10px;border:1px solid #dfdfd9;border-radius:6px;background:#fafaf8;color:#4a4d55;cursor:pointer}" +
+    "#cf-embed-panel .cf-q{font-weight:700;margin:8px 0 12px;font-size:15px}" +
+    "#cf-embed-panel .cf-opt{display:block;width:100%;text-align:left;min-height:44px;margin:6px 0;padding:10px 12px;border:1px solid #c4c4bc;border-radius:6px;background:#fff;color:#141517;cursor:pointer;font:inherit}" +
+    "#cf-embed-panel .cf-opt:hover:not(:disabled){border-color:#0f766e;background:#e6f5f3}" +
+    "#cf-embed-panel .cf-opt.ok{border-color:#0f766e;background:#e6f5f3;color:#115e59;font-weight:700}" +
+    "#cf-embed-panel .cf-opt.bad{border-color:#be123c;background:#ffe4e6;color:#be123c}" +
+    "#cf-embed-panel .cf-fb{margin:12px 0 4px;padding:10px 12px;border-radius:6px;background:#fafaf8;border:1px solid #dfdfd9;font-size:13px}" +
+    "#cf-embed-panel .cf-next{min-height:42px;margin-top:10px;padding:8px 16px;border:0;border-radius:6px;background:#18181b;color:#fff;font-weight:600;cursor:pointer}";
   document.head.appendChild(style);
   var btn = document.createElement("button");
   btn.id = "cf-embed-btn"; btn.type = "button"; btn.textContent = "随堂练 · " + chapter;

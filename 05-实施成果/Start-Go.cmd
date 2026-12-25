@@ -2,5 +2,9 @@
 setlocal
 cd /d "%~dp0"
 set "OPEN_BROWSER=1"
-"%~dp0ClassFlow-go.exe"
+if exist ".\ClassFlow.exe" (
+  ".\ClassFlow.exe"
+) else (
+  go run ../cmd/classflow
+)
 if errorlevel 1 pause

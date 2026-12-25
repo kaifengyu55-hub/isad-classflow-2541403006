@@ -1,68 +1,18 @@
+=== 1. Go 单元与集成测试 (go test -v ./...) ===
+?   	classflow-go/cmd/classflow	[no test files]
+?   	classflow-go/cmd/exam-e2e	[no test files]
+?   	classflow-go/internal/archive	[no test files]
+?   	classflow-go/internal/bank	[no test files]
+=== RUN   TestFullClassroomFlowAndArchive
+--- PASS: TestFullClassroomFlowAndArchive (0.05s)
+PASS
+ok  	classflow-go/internal/server	1.700s
+?   	classflow-go/internal/store	[no test files]
 
-> diandao@1.0.0 verify
-> npm test && npm run build && node lan-test.js && node pro-test.js && node ui-test.js && node feature-test.js && node import-test.js && node ui2-test.js && node embed-test.js && node draft-test.js && node --check 05-实施成果/classflow.js && node --check 05-实施成果/classflow-cloud.js && node 05-实施成果/test-classflow.js && node 05-实施成果/audit-security.js
+=== 2. 前端语法检查 (node --check) ===
+SYNTAX_OK internal/server/web/app.js internal/server/web/embed.js 05-实施成果/classflow.js 05-实施成果/classflow-cloud.js
 
-
-> diandao@1.0.0 test
-> node --test test.js
-
-TAP version 13
-# (node:30232) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-# (Use `node --trace-warnings ...` to show where the warning was created)
-# Subtest: test.js
-ok 1 - test.js
-  ---
-  duration_ms: 460.5294
-  type: 'test'
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 1
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 479.8615
-
-> diandao@1.0.0 build
-> node build.js
-
-(node:12420) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS 01-03 QR decode, student HTTP page, short URL redirect
-PASS 04-06 roster, duplicate rejection, teacher isolation
-PASS danmaku permissions, pause, hide, resume
-PASS 07-12 expired link, answer privacy, duplicate answer, reveal, fair calls, 1/2 correct
-(node:9500) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS 20 votes, queue, attendance exclusion, Mulberry32, 100 questions, server deadlines, archive and mock GitHub commit
-(node:33568) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS teacher/student DOM, empty state, option rates, quiz CSV, score report
-PASS student danmaku, safe wall, moderation
-PASS pace warning, hand queue, image PPTX, projection, bank push, countdown, SVG
-(node:4480) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS 学号规则、六态考勤备注、翻页联动、异常发言预警、随堂练/教材嵌入、完整归档字段
-(node:33020) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS 粘贴名单：成功3/跳过2、重复行号高亮、学号格式行号提示、专业缺省统计
-PASS 表头识别与列映射切换生效
-PASS JSON 名单导入与非法行提示
-PASS XLSX 导入、列映射提交与落库名单（2 人，专业缺省为「未填写」）
-(node:5556) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS 一键开课并放映（requestSubmit 传 submitter 修复）
-PASS 记住我自动签到（自动提交并生成票据）
-PASS PPT 外链面板直达课堂 + 课件翻页联动（slide 事件与 state.slide）
-PASS 轮询连续失败 3 次后停止空转、显示重试并在恢复后补拉
-(node:29636) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS 数字教材嵌入组件：/embed.js 注入、随堂练拉题、即时判分与下一题
-(node:24700) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-PASS 本地预设草稿：点评草稿生成/复制、题目草稿填入表单（未调用外部 AI）
+=== 3. v1.0 兼容基线回归 (node 05-实施成果/test-classflow.js) ===
 === ClassFlow v2.0 自动化测试开始 ===
 [PASS] TC-01 A1 名单解析与缺失专业自动补全「未填写」
 [PASS] TC-02 A1 重复学号检测与非法学号（非 8-12 位数字）行号提示
@@ -86,11 +36,19 @@ PASS 本地预设草稿：点评草稿生成/复制、题目草稿填入表单�
 [PASS] TC-20 课件模式：扫码入班链接生成、参数解析与零依赖 QR SVG
 [PASS] TC-21 GitHub 个人仓库默认配置与自动归档开关控制
 === 测试完成：通过 21 项，失败 0 项 ===
-=== 1. 交付物完整性检查（D1-D8） ===
+
+=== 4. 安全与合规扫描 (node 05-实施成果/audit-security.js) ===
+=== 1. 交付物完整性检查（D1-D8 与 Go 核心模块） ===
 [PASS] 存在：01-规划与可行性.md
 [PASS] 存在：02-需求分析.md
 [PASS] 存在：03-总体设计.md
 [PASS] 存在：04-详细设计.md
+[PASS] 存在：cmd/classflow/main.go
+[PASS] 存在：internal/server/server.go
+[PASS] 存在：internal/server/web/index.html
+[PASS] 存在：internal/server/web/app.css
+[PASS] 存在：internal/server/web/app.js
+[PASS] 存在：05-实施成果/embed.js
 [PASS] 存在：05-实施成果/classflow.js
 [PASS] 存在：05-实施成果/classflow-cloud.js
 [PASS] 存在：05-实施成果/test-classflow.js
@@ -101,6 +59,6 @@ PASS 本地预设草稿：点评草稿生成/复制、题目草稿填入表单�
 [PASS] 存在：08-AI交互过程证明.md
 
 === 2. 安全凭据与调试输出扫描 ===
-[PASS] 全部核心代码与演示页零明文口令、零 PAT、零 console.log 残留！
+[PASS] 全部 Go 核心源码、现代教学工作台前端与演示页零明文口令、零 PAT、零 console.log 残留！
 
 === 安全与合规扫描全部通过（0 错误） ===

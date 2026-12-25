@@ -3,6 +3,12 @@ node_modules/
 dist/
 .wrangler/
 .env*
+05-实施成果/ClassFlow.exe
+05-实施成果/classflow
 # 真实课堂归档不入库，仅保留虚构样例 classroom-data/ISAD-MOCK/
 classroom-data/*
 !classroom-data/ISAD-MOCK/
+
+# 课程教材素材与编辑器元数据不入库
+internal/server/isad/
+internal/server/server.go.metadata.json

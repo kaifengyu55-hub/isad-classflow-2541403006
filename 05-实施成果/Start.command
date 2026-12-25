@@ -1,7 +1,8 @@
 #!/bin/sh
-set -eu
-cd "$(dirname "$0")"
-NODE=node
-if [ -f ./runtime/node ]; then NODE=./runtime/node; fi
+cd "$(dirname "$0")" || exit 1
 export OPEN_BROWSER=1
-exec "$NODE" classroom.cjs
+if [ -x "./classflow" ]; then
+  exec ./classflow
+else
+  exec go run ../cmd/classflow
+fi

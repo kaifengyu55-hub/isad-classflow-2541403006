@@ -1,78 +1,41 @@
-name: ClassFlow exam (local only)
+name: ClassFlow Go Exam CI (local only)
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  verify:
+  verify-go:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run verify
-      - uses: actions/upload-artifact@v6
+          go-version: "1.24"
+          cache: true
+      - uses: actions/setup-node@v4
         with:
-          name: ClassFlow-LAN
-          path: |
-            05-实施成果/classroom.cjs
-            05-实施成果/Start.*
-            05-实施成果/README.md
-            05-实施成果/THIRD-PARTY.txt
-  portable:
-    needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/exam-lan' && startsWith(github.event.head_commit.message, 'release(lan-v1.1.0)')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-      - run: bash package-lan.sh
-      - name: Validate offline package and attach to draft
+          node-version: "22"
+      - name: Run Go unit and integration tests
+        run: go test -v ./...
+      - name: Run Go end-to-end verification
+        run: go run ./cmd/exam-e2e
+      - name: Build single-binary executables (Windows & Linux)
         env:
-          GH_TOKEN: ${{ github.token }}
+          CGO_ENABLED: "0"
         run: |
-          cd dist/portable
-          sha256sum -c SHA256SUMS.txt
-          unzip -q ClassFlow-linux-x64.zip
-          ClassFlow-linux-x64/runtime/node -v
-          ClassFlow-linux-x64/runtime/node --check ClassFlow-linux-x64/classroom.cjs
-          gh release upload lan-v1.1.0 ClassFlow-*.zip SHA256SUMS.txt
-  windows-upgrade:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - shell: pwsh
-        run: ./upgrade-test.ps1
-      - name: Test Windows updater with no login
-        shell: pwsh
+          mkdir -p dist/win-x64 dist/linux-x64
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/win-x64/ClassFlow.exe ./cmd/classflow
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/linux-x64/classflow ./cmd/classflow
+          cp 05-实施成果/Start.cmd 05-实施成果/README.md 05-实施成果/THIRD-PARTY.txt dist/win-x64/
+          cp 05-实施成果/Start.command 05-实施成果/README.md 05-实施成果/THIRD-PARTY.txt dist/linux-x64/
+      - name: Frontend syntax, v1.0 baseline & security audit
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP "ClassFlow-win-x64"
-          New-Item -ItemType Directory "$dir/runtime"
-          Copy-Item (Get-Command node.exe).Source "$dir/runtime/node.exe"
-          Copy-Item "$dir/backup.cjs" "$dir/classroom.cjs" -Force
-          $before = (Get-FileHash "$dir/attendance.sqlite").Hash
-          ./ClassFlow-Update.cmd --verify "$dir"
-          if ($LASTEXITCODE) {throw 'Installer failed'}
-          if ((Get-FileHash "$dir/attendance.sqlite").Hash -ne $before) {throw 'Database changed'}
-          if ((Get-FileHash "$dir/classroom.cjs").Hash -ne '4ebc0df4373d4d19a94c304f056e07518f9df8f64127659c619ec6dd4e2eb720') {throw 'Incorrect update'}
-          Get-Content "$dir/Start.cmd"
-          Get-Content "$dir/GitHub-Login.cmd"
-  upload-updater:
-    needs: [verify, windows-upgrade]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/exam-lan' && startsWith(github.event.head_commit.message, 'build(updater)')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-      - run: gh release upload lan-v1.1.0 ClassFlow-Update.cmd
-        env:
-          GH_TOKEN: ${{ github.token }}
+          node --check internal/server/web/app.js
+          node --check internal/server/web/embed.js
+          node --check 05-实施成果/classflow.js
+          node --check 05-实施成果/classflow-cloud.js
+          node 05-实施成果/test-classflow.js
+          node 05-实施成果/audit-security.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClassFlow-Go-Portable
+          path: dist/

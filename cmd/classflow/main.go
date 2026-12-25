@@ -103,7 +103,7 @@ func main() {
 		WriteTimeout: 90 * time.Second,
 	}
 
-	fmt.Printf("ClassFlow Go 教学工作台已启动\n")
+	fmt.Printf("知堂教学工作台（ClassFlow Go）已启动\n")
 	fmt.Printf("教师工作台: %s\n", srv.TeacherURL)
 	fmt.Printf("学生访问地址: %s\n", srv.PublicOrigin)
 	fmt.Printf("单文件无外部运行时依赖 · 数据保存在 %s\n", dbPath)

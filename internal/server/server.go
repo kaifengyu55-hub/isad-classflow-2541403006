@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -136,6 +137,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			setSecHeaders(w)
 			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 			w.Header().Set("Access-Control-Allow-Origin", "*")
+			_, _ = w.Write(raw)
+			return
+		case "/quiz.html":
+			raw, err := fs.ReadFile(s.webSub, "quiz.html")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write(raw)
 			return
 		case "/assets/app.css", "/assets/app.js", "/assets/zip-browser.js":
@@ -292,6 +305,31 @@ func isLocalTeacherRequest(r *http.Request, port int, teacherURL string) bool {
 	return true
 }
 
+func sanitizeRoster(raw []store.RosterItem) ([]store.RosterItem, error) {
+	if len(raw) > 500 {
+		return nil, fmt.Errorf("名单人数不能超过 500 人")
+	}
+	seen := make(map[string]bool, len(raw))
+	clean := make([]store.RosterItem, 0, len(raw))
+	for _, item := range raw {
+		idNo := strings.ToUpper(strings.TrimSpace(item.Num))
+		if !numRe.MatchString(idNo) || !validStr(item.Name, 32) || seen[idNo] {
+			return nil, fmt.Errorf("名单存在重复学号或无效字段")
+		}
+		seen[idNo] = true
+		major := strings.TrimSpace(item.Major)
+		if major == "" || len([]rune(major)) > 64 {
+			major = "未填写"
+		}
+		clean = append(clean, store.RosterItem{
+			Num:   idNo,
+			Name:  strings.TrimSpace(item.Name),
+			Major: major,
+		})
+	}
+	return clean, nil
+}
+
 func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b apiRequest) {
 	now := time.Now().UnixMilli()
 	num := strings.ToUpper(strings.TrimSpace(b.Num))
@@ -319,24 +357,10 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 			writeJSON(w, http.StatusBadRequest, "请检查课程名称、时长与名单人数")
 			return
 		}
-		seen := make(map[string]bool, len(b.Roster))
-		cleanRoster := make([]store.RosterItem, 0, len(b.Roster))
-		for _, item := range b.Roster {
-			idNo := strings.ToUpper(strings.TrimSpace(item.Num))
-			if !numRe.MatchString(idNo) || !validStr(item.Name, 32) || seen[idNo] {
-				writeJSON(w, http.StatusBadRequest, "名单存在重复学号或无效字段")
-				return
-			}
-			seen[idNo] = true
-			major := strings.TrimSpace(item.Major)
-			if major == "" || len([]rune(major)) > 64 {
-				major = "未填写"
-			}
-			cleanRoster = append(cleanRoster, store.RosterItem{
-				Num:   idNo,
-				Name:  strings.TrimSpace(item.Name),
-				Major: major,
-			})
+		cleanRoster, err := sanitizeRoster(b.Roster)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, err.Error())
+			return
 		}
 		rid := "cf-" + store.RandomUUID()
 		rosterJSON, _ := json.Marshal(cleanRoster)
@@ -512,6 +536,30 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 	}
 
 	switch op {
+	case "roster":
+		if !teacher {
+			writeJSON(w, http.StatusForbidden, "仅教师可以导入名单")
+			return
+		}
+		if l.Finished != 0 {
+			writeJSON(w, http.StatusGone, "课堂已结束，无法修改名单")
+			return
+		}
+		clean, err := sanitizeRoster(b.Roster)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		rosterJSON, _ := json.Marshal(clean)
+		if _, err := s.Store.DB.Exec(
+			`INSERT INTO rooms(id,roster) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET roster=excluded.roster`,
+			b.ID, string(rosterJSON),
+		); err != nil {
+			writeJSON(w, http.StatusInternalServerError, "名单保存失败")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(clean)})
+		return
 	case "slide":
 		if !teacher {
 			writeJSON(w, http.StatusForbidden, "仅教师可以同步课件")
@@ -1059,10 +1107,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		}
 	}
 
-	origin := s.PublicOrigin
-	if origin == "" {
-		origin = fmt.Sprintf("http://%s", r.Host)
-	}
+	origin := s.lanOrigin(r)
 	link := origin + "/?join=" + b.ID
 	shortLink := link
 	if strings.HasPrefix(origin, "http://") && strings.HasPrefix(b.ID, "cf-") {
@@ -1118,6 +1163,24 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 	})
 }
 
+// lanOrigin resolves the QR address at request time so that switching Wi-Fi or
+// phone hotspot takes effect immediately without restarting the server.
+func (s *Server) lanOrigin(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.Host); err == nil {
+		ip := net.ParseIP(strings.Trim(host, "[]"))
+		if ip != nil && ip.To4() != nil && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsLinkLocalUnicast() {
+			return "http://" + net.JoinHostPort(host, strconv.Itoa(s.Port))
+		}
+	}
+	if ip, err := PickLANIP(""); err == nil && ip != "127.0.0.1" {
+		return "http://" + net.JoinHostPort(ip, strconv.Itoa(s.Port))
+	}
+	if s.PublicOrigin != "" {
+		return s.PublicOrigin
+	}
+	return "http://" + r.Host
+}
+
 // PickLANIP selects the most likely physical LAN IPv4 address.
 func PickLANIP(override string) (string, error) {
 	ifaces, err := net.Interfaces()
@@ -1130,9 +1193,9 @@ func PickLANIP(override string) (string, error) {
 		sc   int
 	}
 	var cands []cand
-	badName := regexp.MustCompile(`(?i)virtual|vmnet|docker|veth|vpn|tun|bridge|wsl|tailscale`)
+	badName := regexp.MustCompile(`(?i)virtual|vmnet|docker|veth|vpn|tun|bridge|wsl|tailscale|bluetooth|蓝牙`)
 	wifiName := regexp.MustCompile(`(?i)wi-?fi|wlan|无线|en0|wlp`)
-	hotspotIP := regexp.MustCompile(`^192\.168\.137\.`)
+	hotspotIP := regexp.MustCompile(`^(192\.168\.137\.|172\.20\.10\.)`)
 	privIP := regexp.MustCompile(`^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)`)
 
 	for _, iface := range ifaces {
@@ -1149,7 +1212,7 @@ func PickLANIP(override string) (string, error) {
 				continue
 			}
 			v4 := ipNet.IP.To4()
-			if v4 == nil || v4.IsLoopback() {
+			if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() || (v4[0] == 169 && v4[1] == 254) {
 				continue
 			}
 			s := v4.String()
@@ -1158,7 +1221,7 @@ func PickLANIP(override string) (string, error) {
 				sc -= 80
 			}
 			if hotspotIP.MatchString(s) {
-				sc += 50
+				sc += 60
 			}
 			if privIP.MatchString(s) {
 				sc += 15

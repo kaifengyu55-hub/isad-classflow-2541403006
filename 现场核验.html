@@ -1,21 +1,21 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点到 · 现场核验</title>
-<style>*{box-sizing:border-box}body{background:#eff4f4;color:#153447;font:16px/1.65 system-ui;margin:0}main{max-width:880px;margin:auto;padding:24px 16px}header,section{border-radius:18px;padding:24px;margin-bottom:16px;background:white}header{background:#103542;color:white}h1{margin:8px 0;font-size:30px}small,b{color:#08796c}header small{color:#92e6cf;letter-spacing:2px}progress{width:100%;accent-color:#19af92}article{border-top:1px solid #dae5e6;padding:16px 0}select,input,button,textarea{font:inherit;border:1px solid #baced0;border-radius:9px;padding:10px;background:white;color:inherit;max-width:100%}select{float:right;margin-left:8px}textarea,input{width:100%;margin:6px 0}button{background:#08796c;color:white;cursor:pointer;padding:12px 20px}p{margin:6px 0 12px}article p{color:#49616c}a{color:#08796c}@media(max-width:520px){select{float:none;display:block;margin:0 0 8px}header,section{padding:16px}}</style>
-<main><header><small>CLASSFLOW　/　ISAD　·　现场记录</small><h1>从扫码到一份可核对的成绩单</h1><p>双击 Start.cmd，保留终端。手机与电脑连接同一可信 Wi-Fi。只用虚构账号。</p><strong id="score"></strong><progress max="7" value="0"></progress></header>
-<section><b>演示数据</b><p>新建测试课堂。复制下面两行到名单区，用两台设备或两个独立浏览器会话扮演学生。</p><textarea readonly rows="2">90000001 模拟甲
-90000002 模拟乙</textarea>题目　2 + 2 = ?　　A. 3　　B. 4（正确）</section>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ClassFlow Studio · 现场核验单</title>
+<style>*{box-sizing:border-box}body{background:#f4f4f0;color:#141517;font:15px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;margin:0}main{max-width:900px;margin:auto;padding:28px 16px}header,section{border:1px solid #dfdfd9;border-radius:9px;padding:22px 24px;margin-bottom:16px;background:#fff}header{background:#121417;color:#fff;border-left:5px solid #14b8a6}h1{margin:8px 0;font-size:26px;letter-spacing:-.02em}small,b{color:#0f766e}header small{color:#5eead4;font:700 11px/1 Consolas,monospace;letter-spacing:1.5px}progress{width:100%;accent-color:#14b8a6;height:8px}article{border-top:1px solid #ecece6;padding:15px 0}select,input,button,textarea{font:inherit;border:1px solid #c4c4bc;border-radius:6px;padding:9px 11px;background:#fff;color:inherit;max-width:100%}select{float:right;margin-left:8px}textarea,input{width:100%;margin:6px 0}button{background:#18181b;color:#fff;border-color:#18181b;font-weight:600;cursor:pointer;padding:10px 18px}button:hover{background:#2f3037}p{margin:6px 0 10px}article p{color:#4a4d55;font-size:13.5px}@media(max-width:520px){select{float:none;display:block;margin:0 0 8px}header,section{padding:16px}}</style>
+<main><header><small>CLASSFLOW STUDIO / GO ENGINE · 现场演示核验单</small><h1>从局域网扫码到可复算的过程化档案</h1><p>双击 Start.cmd 启动 Go 单二进制服务。手机与电脑连接同一可信 Wi-Fi，仅使用虚构名单。</p><strong id="score"></strong><progress max="7" value="0"></progress></header>
+<section><b>演示测试名单</b><p>新建测试课堂时复制以下两行虚构名单粘贴导入，用两台设备或两个独立浏览器无痕会话扮演学生：</p><textarea readonly rows="2">90000001,模拟甲,信息资源管理
+90000002,模拟乙,</textarea>示例题目：2 + 2 = ?　选项 A：3　选项 B：4（正确）</section>
 <section id="steps"></section>
-<section><b>现场信息</b><p>未填写的项目保留为待核验。刷新前请导出，页面不会上传或自动提交。</p><label>时间、地点与验证人<input id="place"></label><label>设备、异常与复测结果<textarea id="notes"></textarea></label><button id="save">下载 Markdown 记录</button></section></main>
+<section><b>现场验证信息</b><p>未填写项保持待核验。导出文件仅在本地生成 Markdown，不会上传外网。</p><label>演示时间、地点与验证人<input id="place"></label><label>设备环境、问答记录与复测说明<textarea id="notes"></textarea></label><button id="save">导出 Markdown 现场记录</button></section></main>
 <script>
 const $=s=>document.querySelector(s), tasks=[
-['01　创建课堂','核对名单为两人。投影仅展示学生入口，切勿展示教师管理凭据。'],
-['02　手机扫码','甲用手机扫码，乙用另一会话加入。核对教师端到场两人。失败时检查网卡地址、同网与热点隔离，再试短链接。'],
-['03　拒绝重复签到','甲再次签到，到场总数仍为两人。截止后用新会话打开短链接，应提示失效。'],
-['04　发布与作答','先展示无人作答状态。甲选 B，乙选 A。揭晓前检查学生页不显示正确答案，甲重复提交不增加答卷。'],
-['05　统计与导出','揭晓后 A、B 各一人，各占 50%，正确率 50%。下载该题 CSV，核对两份作答。'],
-['06　公平点名','只有两人且初始次数相同时，连续点名两次应为不同学生。展示候选人、种子与记录。'],
-['07　证据核对','展示 Git 提交、测试输出、脱敏归档和 D8 逐条原件。向教师说明 AI 分工与验证方法。']];
-tasks.forEach(([title,desc],i)=>{let el=document.createElement('article');el.innerHTML='<select aria-label="'+title+'"><option>待核验</option><option>通过</option><option>失败</option></select><strong>'+title+'</strong><p>'+desc+'</p><input aria-label="实测记录 '+i+'" placeholder="填写实际观察或证据文件名">';$('#steps').append(el)});
+['01　创建课堂与名单校验','核对名单成功导入 2 人、专业缺省自动填「未填写」；投影仅展示学生二维码，不展示含 #key 的教师管理地址。'],
+['02　同网手机扫码签到','甲手机扫码签到，乙用独立会话加入；教师工作台 KPI 卡片显示到课 2 / 2。'],
+['03　防代签与截止保护','甲换会话再次签到返回 409 拦截；截止签到后新会话访问短链返回 410。'],
+['04　随堂测与答案隔离','先展示零作答空状态；甲选 B、乙选 A；收题前核对学生端不返回正确答案，重复提交返回 409。'],
+['05　统计条与 CSV 导出','收题后核对 A/B 各 50%、正确率 50%；导出逐题统计 CSV 与全班成绩 CSV。'],
+['06　Mulberry32 公平点名','连续点名两次必为不同学生；查看界面「复核通过」徽章、随机种子与升序候选池。'],
+['07　7 文件脱敏归档与证据','执行保存到电脑，检查 classroom-data 下 7 份脱敏文件、Git 提交历史、Go 测试日志与 D8 原件。']];
+tasks.forEach(([title,desc],i)=>{let el=document.createElement('article');el.innerHTML='<select aria-label="'+title+'"><option>待核验</option><option>通过</option><option>失败</option></select><strong>'+title+'</strong><p>'+desc+'</p><input aria-label="实测记录 '+i+'" placeholder="填写现场观察或证据路径">';$('#steps').append(el)});
 const rows=[...document.querySelectorAll('article')],data=()=>rows.map(el=>[el.querySelector('strong').textContent,el.querySelector('select').value,el.querySelector('input').value.trim()]);
-function update(){let n=data().filter(([,s,v])=>s==='通过'&&v).length;$('progress').value=n;$('#score').textContent='已通过且有记录　'+n+' / 7'}document.oninput=update;update();
-$('#save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['# ClassFlow 现场核验记录','现场信息　'+($('#place').value||'待填'),...data().map(([t,s,v])=>'## '+t+'　'+(v?s:'待核验')+'\n'+(v||'无实测记录')),'补充说明　'+$('#notes').value].join('\n\n')],{type:'text/markdown;charset=utf-8'}));a.download='现场核验.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+function update(){let n=data().filter(([,s,v])=>s==='通过'&&v).length;$('progress').value=n;$('#score').textContent='已通过且已记录　'+n+' / 7'}document.oninput=update;update();
+$('#save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['# ClassFlow Studio 现场核验记录','现场信息　'+($('#place').value||'待填'),...data().map(([t,s,v])=>'## '+t+'　'+(v?s:'待核验')+'\n'+(v||'无实测记录')),'补充说明　'+$('#notes').value].join('\n\n')],{type:'text/markdown;charset=utf-8'}));a.download='现场核验.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
 </script></html>

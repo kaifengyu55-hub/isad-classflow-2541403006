@@ -1,6 +1,35 @@
 # 变更说明（CHANGELOG）
 
-本文件按**功能模块**记录当前交付（ClassFlow 局域网考试版，`exam-lan` 分支，Node.js + SQLite）相对于老师原版静态网页 ClassFlow v1.0（`classflow.js` + `classflow-cloud.js` 静态站点原型）的全部改动；并保留各历史版本摘要。当前主入口为 `05-实施成果/classroom.cjs`（源码：根目录 `app.js`、`local.js`、`records.js`、`client.js`、`extras.js`、`page.js`）。
+本文件按**功能模块**记录当前交付（知堂教学工作台 / ClassFlow Go 版，`exam-lan` 分支，Go 1.27 + SQLite 单二进制）相对于老师原版静态网页 ClassFlow v1.0（`classflow.js` + `classflow-cloud.js` 静态站点原型）的全部改动；并保留各历史版本摘要。当前主入口为 `05-实施成果/ClassFlow.exe`（对应交付包 `ClassFlow-go.exe`；源码：`cmd/classflow/main.go`、`internal/server/server.go`、`internal/server/archive/records.go`、`internal/server/web/app.js`、`internal/server/web/app.css`、`internal/server/web/index.html`）。旧 Node.js 版（`classroom.cjs` 及 `local.js`/`records.js`/`client.js`/`extras.js`/`page.js` 等）保留在提交 `5539b77` 及更早历史中。
+
+## [2026-12-25] Go 单二进制重构、墨绿 UI 与功能修复
+
+### 改动文件与内容
+
+| 文件/目录 | 改动 |
+| --- | --- |
+| `cmd/classflow/main.go`、`internal/store/`、`internal/server/server.go`、`internal/server/archive/`、`internal/server/bank/` | 以 Go 1.27 + `net/http` + `modernc.org/sqlite` 重构后端：保留 5 张 SQLite 表结构、SHA-256 摘要、Mulberry32 可复现点名、全部 25 个 `/v3/*` 操作、`/s/<短码>` 短链、`/embed.js`、`/textbook/<chapter>`、`/classflow-alive` 探活与 7 文件脱敏归档；`//go:embed` 内嵌全部前端资源与题库 |
+| `internal/server/web/index.html`、`app.css` | 重写现代教学工作台 UI：暖纸白 `#f4f4f0`、深石墨侧栏 `#121417`、墨绿主色 `#0f766e`；桌面端侧边栏 + 吸顶操作栏 + 4 列 KPI 卡；≤760px 单列移动布局与 ≥44px 触控高度；品牌名「知堂教学工作台」 |
+| `internal/server/web/app.js` | 重写教师/学生工作台、考试与互动逻辑；名单导入新增原生 Excel 97-2003 二进制 `.xls` 解析（OLE2 FAT/DIFAT/MiniFAT + BIFF8 SST/LABELSST/LABEL/NUMBER/RK/MULRK/FORMULA/BOOLERR，纯 JS 零依赖）与 `.xlsx`/`.pptx` 解析；提交创建前兜底解析与「有效行 0」拦截，预览显示「创建后应到 N 人」；新增课堂内「导入 / 更新名单」入口，调用 `/v3/roster` 即时刷新应到人数；KPI 应到人数严格取名单总人数（未导入时标注提示） |
+| `internal/server/web/quiz.html` | 内嵌课程题库（100 道单选题，题干/选项/答案/解析/分类），作为 `GET /quiz.html` 提供自测页；移除原页底部 `/embed.js` 注入避免与放映混淆 |
+| `internal/server/web/app.js`（放映） | 放映舞台默认自动载入 `/quiz.html` 题库并逐题放映，点击选项显示正确答案与解析，翻页同步学生端页码；保留图片/PPTX 导入覆盖与「恢复课程题库」；放映工具栏新增「题库自测页」 |
+| `internal/server/web/zip-browser.js` | 还原为普通 UMD 脚本（此前误以 ES module `export default` 形式加载，导致浏览器 `window.fflate` 未定义、xlsx/pptx 解析失败）；名单文件解析错误改为持久显示在导入预览区 |
+| `internal/server/server.go`（扫码） | 二维码地址改为按当前请求主机与实时网卡计算（`lanOrigin`），切换 Wi-Fi/手机热点后刷新即生效；`PickLANIP` 排除 `169.254.*` 链路本地与蓝牙/虚拟网卡，优先手机热点网段（`192.168.137.*`、`172.20.10.*`） |
+| `internal/server/lan_test.go` | 新增回归测试：二维码实时地址、课程题库内嵌、`/v3/roster` 名单更新与应到人数、`zip-browser.js` 普通脚本校验 |
+| `05-实施成果/README.md`、`README.md`、`GO_ARCHITECTURE.md`、`01`–`04`/`06`/`07` 文档 | 运行卡与 README 重写为 Go 版；D1–D4、D6、D7 中旧 Node 文件名与命令同步为 Go 版对应项（`cmd/classflow/main.go`、`internal/server/server.go`、`internal/server/archive/records.go`、`internal/server/web/app.js`、`go test ./...`、`go build`），D8 保持原样 |
+
+### 验证命令与实测结果（2026-12-25）
+
+```bash
+go test -v ./...                                   # internal/server 全部 PASS（含新增 4 项回归测试）
+go build -o 05-实施成果/ClassFlow.exe ./cmd/classflow   # 退出码 0，单文件约 17 MB
+node --check internal/server/web/app.js            # 退出码 0
+node 05-实施成果/audit-security.js                  # 0 错误
+```
+
+- 真实 `.xls`（学生记分册 75 人）上传：导入汇总「成功 75 行 / 跳过 0 行 · 创建后应到 75 人」，首末记录与表格解析一致。
+- 手机扫码：局域网地址 `http://172.20.10.3:3000` 返回 200，`/quiz.html` 200 且含 100 题。
+- 交付包：`ClassFlow-go-win-x64.zip`（约 9.8 MB，含 `ClassFlow-go.exe`、`Start-Go.cmd`、`README.md`、`GO_ARCHITECTURE.md`、`THIRD-PARTY.txt`）。
 
 ## [2026-12-23] 功能补齐：A1/A2、方向 1/3/4、预警与无障碍
 
