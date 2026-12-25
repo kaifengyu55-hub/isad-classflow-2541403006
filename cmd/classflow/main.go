@@ -52,6 +52,7 @@ func main() {
 		flagLanIP     string
 		flagPublicURL string
 		flagOpen      bool
+		flagTunnel    bool
 		flagVersion   bool
 	)
 	flag.IntVar(&flagPort, "port", 0, "监听端口（默认 3000，冲突自动顺延至 3010）")
@@ -59,6 +60,7 @@ func main() {
 	flag.StringVar(&flagLanIP, "lan-ip", "", "指定局域网网卡 IPv4")
 	flag.StringVar(&flagPublicURL, "public-url", "", "外部/反代访问根地址（如 https://class.example.edu）")
 	flag.BoolVar(&flagOpen, "open", false, "启动后自动打开教师工作台")
+	flag.BoolVar(&flagTunnel, "tunnel", false, "自动开启 Cloudflare Quick Tunnel 公网穿透")
 	flag.BoolVar(&flagVersion, "version", false, "打印版本号并退出")
 	flag.Parse()
 
@@ -148,6 +150,13 @@ func main() {
 	if flagOpen || os.Getenv("OPEN_BROWSER") == "1" {
 		go openBrowser(srv.TeacherURL)
 	}
+	if flagTunnel || os.Getenv("CLASSFLOW_TUNNEL") == "1" {
+		if err := srv.Tunnel.Start(srv.TeacherURL, nil); err != nil {
+			log.Printf("提示：公网穿透启动失败（%v），已自动保留局域网模式", err)
+		} else {
+			log.Println("正在建立 Cloudflare Quick Tunnel 公网穿透，获取公网地址后将自动更新二维码…")
+		}
+	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
@@ -178,6 +187,7 @@ func main() {
 	}()
 
 	<-stop
+	srv.Tunnel.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(ctx)

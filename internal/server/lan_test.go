@@ -244,3 +244,33 @@ func TestSSEStreamLikesTimerAndReverseProxy(t *testing.T) {
 		t.Fatalf("expected active timer in state")
 	}
 }
+
+func TestTunnelStatusAndOriginPriority(t *testing.T) {
+	srv, _ := newTestServer(t)
+	teacherKey := "11111111-2222-4333-8444-555555555555"
+	rec := postJSON(t, srv, "/v3/create", map[string]any{
+		"key": teacherKey, "title": "公网穿透测试", "minutes": 10,
+	}, true)
+	var created struct{ ID string `json:"id"` }
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	rid := created.ID
+
+	// Tunnel status endpoint (local teacher only)
+	stRec := postJSON(t, srv, "/v3/tunnel", map[string]any{"id": rid, "key": teacherKey, "action": "status"}, true)
+	if stRec.Code != 200 {
+		t.Fatalf("tunnel status failed: %d", stRec.Code)
+	}
+	nonLocal := postJSON(t, srv, "/v3/tunnel", map[string]any{"id": rid, "key": teacherKey, "action": "status"}, false)
+	if nonLocal.Code != 403 {
+		t.Fatalf("non-local tunnel control must be 403, got %d", nonLocal.Code)
+	}
+
+	// Simulate active tunnel URL -> lanOrigin prefers tunnel URL unless specific LAN IP chosen
+	srv.Tunnel.mu.Lock()
+	srv.Tunnel.url = "https://demo-classflow.trycloudflare.com"
+	srv.Tunnel.mu.Unlock()
+	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:3000/", nil)
+	if got := srv.lanOrigin(r, ""); got != "https://demo-classflow.trycloudflare.com" {
+		t.Fatalf("expected tunnel URL when active, got %s", got)
+	}
+}

@@ -39,6 +39,7 @@ type Server struct {
 	Bank         *bank.Bank
 	Archive      *archive.Manager
 	Hub          *SSEHub
+	Tunnel       *TunnelManager
 	TeacherURL   string
 	PublicOrigin string
 	Port         int
@@ -60,6 +61,7 @@ func New(s *store.Store, b *bank.Bank, root string, port int, publicOrigin strin
 		Bank:         b,
 		Archive:      archive.NewManager(s, root),
 		Hub:          NewSSEHub(),
+		Tunnel:       NewTunnelManager(),
 		TeacherURL:   fmt.Sprintf("http://127.0.0.1:%d", port),
 		PublicOrigin: publicOrigin,
 		Port:         port,
@@ -539,6 +541,32 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		msg, code := s.Archive.Handle(b.ID, b.Mode)
 		writeJSON(w, code, msg)
 		return
+	}
+	if teacher && op == "tunnel" {
+		if !isLocalTeacherRequest(r, s.Port, s.TeacherURL) {
+			writeJSON(w, http.StatusForbidden, "仅本机教师可控制公网穿透")
+			return
+		}
+		switch b.Action {
+		case "start":
+			err := s.Tunnel.Start(s.TeacherURL, func() {
+				s.Hub.Notify(b.ID, "tunnel")
+			})
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, s.Tunnel.Status())
+			return
+		case "stop":
+			s.Tunnel.Stop()
+			s.Hub.Notify(b.ID, "tunnel")
+			writeJSON(w, http.StatusOK, s.Tunnel.Status())
+			return
+		default:
+			writeJSON(w, http.StatusOK, s.Tunnel.Status())
+			return
+		}
 	}
 	if op == "slides" && teacher && now > l.Ends && l.Finished == 0 {
 		_, _ = s.Store.DB.Exec(`UPDATE lessons SET ends = ? WHERE id = ?`, now+300000, b.ID)
@@ -1723,6 +1751,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		"praises":        praisesOut,
 		"leaderboard":    leaderboard,
 		"lanCandidates":  lanCandidates,
+		"tunnel":         s.Tunnel.Status(),
 		"quizzes":        quizzesOut,
 		"slide":          slide,
 		"calls":          calls,
@@ -1743,9 +1772,14 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 // lanOrigin resolves the QR address at request time, supporting reverse proxy
 // headers (X-Forwarded-Proto / X-Forwarded-Host) as well as Wi-Fi/hotspot switching.
 func (s *Server) lanOrigin(r *http.Request, preferredIP string) string {
-	if preferredIP != "" {
+	if preferredIP != "" && preferredIP != "tunnel" {
 		if ip, err := PickLANIP(preferredIP); err == nil && ip != "127.0.0.1" {
 			return "http://" + net.JoinHostPort(ip, strconv.Itoa(s.Port))
+		}
+	}
+	if s.Tunnel != nil {
+		if tURL := s.Tunnel.PublicURL(); tURL != "" {
+			return tURL
 		}
 	}
 	if xfHost := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0]); xfHost != "" {
