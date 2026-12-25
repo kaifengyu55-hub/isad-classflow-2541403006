@@ -198,3 +198,49 @@ func TestInteractiveSevenFeatures(t *testing.T) {
 		t.Fatalf("expected 甲同学 score 1, got %+v", lb[1])
 	}
 }
+
+func TestSSEStreamLikesTimerAndReverseProxy(t *testing.T) {
+	srv, _ := newTestServer(t)
+	teacherKey := "11111111-2222-4333-8444-555555555555"
+
+	// Reverse proxy origin detection
+	pxReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:3000/", nil)
+	pxReq.Header.Set("X-Forwarded-Proto", "https")
+	pxReq.Header.Set("X-Forwarded-Host", "class.example.edu")
+	if got := srv.lanOrigin(pxReq, ""); got != "https://class.example.edu" {
+		t.Fatalf("expected reverse proxy origin https://class.example.edu, got %s", got)
+	}
+
+	rec := postJSON(t, srv, "/v3/create", map[string]any{
+		"key": teacherKey, "title": "SSE与多环境课", "minutes": 10,
+	}, true)
+	var created struct{ ID string `json:"id"` }
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	rid := created.ID
+
+	tok := "333333333333333333333333333333333333"
+	_ = postJSON(t, srv, "/v3/join", map[string]any{"id": rid, "name": "丙同学", "num": "202500010003", "token": tok}, false)
+	_ = postJSON(t, srv, "/v3/comment", map[string]any{"id": rid, "num": "202500010003", "token": tok, "message": "SSE推送测试"}, false)
+
+	stRec := postJSON(t, srv, "/v3/state", map[string]any{"id": rid, "key": teacherKey}, true)
+	var tState map[string]any
+	_ = json.Unmarshal(stRec.Body.Bytes(), &tState)
+	cuid := tState["comments"].([]any)[0].(map[string]any)["uid"].(string)
+
+	// Like & toggle unlike
+	if r := postJSON(t, srv, "/v3/likeComment", map[string]any{"id": rid, "num": "202500010003", "token": tok, "uid": cuid}, false); r.Code != 200 || strings.TrimSpace(r.Body.String()) != "true" {
+		t.Fatalf("likeComment expected true, got %d %s", r.Code, r.Body.String())
+	}
+	// Timer start
+	if r := postJSON(t, srv, "/v3/timer", map[string]any{"id": rid, "key": teacherKey, "action": "start", "seconds": 60, "title": "小组讨论"}, true); r.Code != 200 {
+		t.Fatalf("timer start failed: %d", r.Code)
+	}
+	stRec = postJSON(t, srv, "/v3/state", map[string]any{"id": rid, "num": "202500010003", "token": tok}, false)
+	_ = json.Unmarshal(stRec.Body.Bytes(), &tState)
+	if int(tState["comments"].([]any)[0].(map[string]any)["likes"].(float64)) != 1 {
+		t.Fatalf("expected 1 like on comment")
+	}
+	if tState["timer"] == nil {
+		t.Fatalf("expected active timer in state")
+	}
+}
