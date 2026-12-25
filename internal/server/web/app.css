@@ -1064,3 +1064,41 @@ body.student-mode .mobile-tabs .btn-primary {
   font-size: 11px;
   font-weight: 700;
 }
+
+/* ===== 词云、评论点赞与课堂倒计时 ===== */
+.word-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0 4px;
+}
+.wc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.btn-liked {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #18181b;
+  color: #5eead4;
+  border: 1px solid #2e3742;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font: 700 13px/1 Consolas, monospace;
+}

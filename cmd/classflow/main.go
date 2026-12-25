@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"net"
@@ -20,6 +21,8 @@ import (
 	"classflow-go/internal/store"
 )
 
+const version = "2.1.0-go"
+
 func openBrowser(target string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -35,8 +38,36 @@ func openBrowser(target string) {
 	}
 }
 
+func envOrFlag(flagVal, envKey string) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	return os.Getenv(envKey)
+}
+
 func main() {
-	dbPath := os.Getenv("CLASSFLOW_DB")
+	var (
+		flagPort      int
+		flagDB        string
+		flagLanIP     string
+		flagPublicURL string
+		flagOpen      bool
+		flagVersion   bool
+	)
+	flag.IntVar(&flagPort, "port", 0, "监听端口（默认 3000，冲突自动顺延至 3010）")
+	flag.StringVar(&flagDB, "db", "", "SQLite 数据库路径（默认 attendance.sqlite）")
+	flag.StringVar(&flagLanIP, "lan-ip", "", "指定局域网网卡 IPv4")
+	flag.StringVar(&flagPublicURL, "public-url", "", "外部/反代访问根地址（如 https://class.example.edu）")
+	flag.BoolVar(&flagOpen, "open", false, "启动后自动打开教师工作台")
+	flag.BoolVar(&flagVersion, "version", false, "打印版本号并退出")
+	flag.Parse()
+
+	if flagVersion {
+		fmt.Printf("ClassFlow Go %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		return
+	}
+
+	dbPath := envOrFlag(flagDB, "CLASSFLOW_DB")
 	if dbPath == "" {
 		dbPath = "attendance.sqlite"
 	}
@@ -53,7 +84,13 @@ func main() {
 
 	port := 3000
 	customPort := false
-	if v := os.Getenv("PORT"); v != "" {
+	if flagPort > 0 {
+		if flagPort > 65535 {
+			log.Fatalf("port 无效: %d", flagPort)
+		}
+		port = flagPort
+		customPort = true
+	} else if v := os.Getenv("PORT"); v != "" {
 		p, err := strconv.Atoi(v)
 		if err != nil || p < 1 || p > 65535 {
 			log.Fatalf("PORT 无效: %s", v)
@@ -62,7 +99,7 @@ func main() {
 		customPort = true
 	}
 
-	lanIP, err := server.PickLANIP(os.Getenv("LAN_IP"))
+	lanIP, err := server.PickLANIP(envOrFlag(flagLanIP, "LAN_IP"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -70,7 +107,7 @@ func main() {
 		log.Println("提示：未检测到局域网网卡，当前仅限本机访问。连接 Wi-Fi 或热点后重启可扫码入班。")
 	}
 
-	publicURL := os.Getenv("PUBLIC_URL")
+	publicURL := envOrFlag(flagPublicURL, "PUBLIC_URL")
 	var ln net.Listener
 	for {
 		ln, err = net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
@@ -103,12 +140,12 @@ func main() {
 		WriteTimeout: 90 * time.Second,
 	}
 
-	fmt.Printf("知堂教学工作台（ClassFlow Go）已启动\n")
+	fmt.Printf("知堂教学工作台 Go %s 已启动 (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 	fmt.Printf("教师工作台: %s\n", srv.TeacherURL)
 	fmt.Printf("学生访问地址: %s\n", srv.PublicOrigin)
-	fmt.Printf("单文件无外部运行时依赖 · 数据保存在 %s\n", dbPath)
+	fmt.Printf("单文件无外部运行时依赖 · 支持 SSE 实时推送 · 数据保存在 %s\n", dbPath)
 
-	if os.Getenv("OPEN_BROWSER") == "1" {
+	if flagOpen || os.Getenv("OPEN_BROWSER") == "1" {
 		go openBrowser(srv.TeacherURL)
 	}
 

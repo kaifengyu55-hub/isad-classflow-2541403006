@@ -139,6 +139,9 @@
   let flyInitialized = false;
   let screenSeenChats = new Set();
   let summaryFloatDismissed = false;
+  let sseSource = null;
+  let commentSortMode = "new";
+  let countdownTicker = null;
 
   async function loadCourseQuiz() {
     try {
@@ -1002,6 +1005,26 @@
   }
 
   /* ===== 课堂主循环 ===== */
+  function startSSE() {
+    stopSSE();
+    if (typeof EventSource === "undefined" || !roomId) return;
+    try {
+      sseSource = new EventSource("/v3/stream?id=" + encodeURIComponent(roomId));
+      sseSource.addEventListener("update", () => {
+        if (!document.hidden && !pollPaused) pullState(false);
+      });
+    } catch {
+      sseSource = null;
+    }
+  }
+
+  function stopSSE() {
+    if (sseSource) {
+      sseSource.close();
+      sseSource = null;
+    }
+  }
+
   async function enterRoom() {
     $("home").hidden = true;
     $("room").hidden = false;
@@ -1009,6 +1032,7 @@
     renderNav();
     await pullState(true);
     startPoll();
+    startSSE();
   }
 
   function startPoll() {
@@ -1024,6 +1048,7 @@
       clearInterval(pollTimer);
       pollTimer = null;
     }
+    stopSSE();
   }
 
   document.addEventListener("visibilitychange", () => {
@@ -1052,7 +1077,8 @@
         chat: next.chat?.map((x) => x.uid + (x.pinned ? "p" : "")),
         hl: next.chatHighlights?.length,
         mw: next.mutedWords?.length,
-        cm: next.comments?.map((x) => x.uid + (x.pinned ? "p" : "")),
+        cm: next.comments?.map((x) => x.uid + (x.pinned ? "p" : "") + (x.likes || 0)),
+        tm: next.timer,
         bz: next.buzz,
         pr: next.praises?.length ?? next.myPraises?.length,
         lb: next.leaderboard?.map((x) => x.totalScore),
@@ -1161,6 +1187,9 @@
         notices.push(`<div class="alert alert-warn"><span>听课节奏预警：${Math.round(((p[1] + p[2]) / pTotal) * 100)}% 反馈「稍快 / 需重讲」，建议放慢节奏或发起随堂测。</span></div>`);
       }
     }
+    if (d.timer && d.timer.ends > Date.now()) {
+      notices.push(`<div class="alert alert-info"><span><strong>⏱ ${esc(d.timer.label || "课堂倒计时")}：</strong><span id="liveCountdown" class="timer-pill">--:--</span></span>${isTeacher && !d.finished ? `<button type="button" class="btn btn-sm btn-danger" id="btnStopTimer">停止计时</button>` : ""}</div>`);
+    }
     if (!isTeacher && d.myPraises?.length) {
       const lp = d.myPraises[d.myPraises.length - 1];
       notices.push(`<div class="alert praise-banner"><span><strong>收到老师表扬！</strong> +${lp.points} 分 · ${esc(lp.reason)}（累计获表扬 ${d.myPraises.length} 次）</span></div>`);
@@ -1172,6 +1201,20 @@
       notices.push(`<div class="alert alert-info"><span><strong>你被点名选中！</strong> ${esc(d.task || "请配合教师回答当前问题")}</span></div>`);
     }
     if (!pollPaused) $("notice").innerHTML = notices.join("");
+    if (countdownTicker) { clearInterval(countdownTicker); countdownTicker = null; }
+    if (d.timer && d.timer.ends > Date.now()) {
+      const tick = () => {
+        const el = $("liveCountdown");
+        if (!el) return;
+        const left = Math.max(0, Math.ceil((d.timer.ends - Date.now()) / 1000));
+        const mm = String(Math.floor(left / 60)).padStart(2, "0");
+        const ss = String(left % 60).padStart(2, "0");
+        el.textContent = left > 0 ? `${mm}:${ss}` : "时间到";
+      };
+      tick();
+      countdownTicker = setInterval(tick, 1000);
+    }
+    if ($("btnStopTimer")) $("btnStopTimer").onclick = async () => { try { await api("timer", { action: "stop" }); pullState(true); } catch (e) { say(e.message); } };
     if ($("btnGoHands")) $("btnGoHands").onclick = () => { activeTab = "点名"; lastRenderSig = ""; renderRoom(); };
     if ($("btnGoBuzz")) $("btnGoBuzz").onclick = () => { activeTab = "抢答"; lastRenderSig = ""; renderRoom(); };
 
@@ -1463,10 +1506,33 @@
     const mutedHtml = (d.mutedWords || [])
       .map((w) => `<span class="muted-chip">${esc(w)} <button type="button" data-unmute="${esc(w)}" title="移除屏蔽词">×</button></span>`)
       .join(" ");
+    const wordMap = new Map();
+    const stopWords = new Set(["这个", "那个", "什么", "老师", "同学", "可以", "没有", "就是", "还是", "觉得", "一下", "我们"]);
+    (d.chat || []).concat(d.comments || []).forEach((item) => {
+      const txt = String(item.text || "").trim();
+      if (!txt) return;
+      if (txt.length <= 8) {
+        wordMap.set(txt, (wordMap.get(txt) || 0) + 1);
+      } else {
+        (txt.match(/[\u4e00-\u9fa5]{2,5}|[A-Za-z0-9]{2,12}/g) || []).forEach((w) => {
+          if (!stopWords.has(w)) wordMap.set(w, (wordMap.get(w) || 0) + 1);
+        });
+      }
+    });
+    const wordCloud = Array.from(wordMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 16);
+    const maxWc = wordCloud[0]?.[1] || 1;
+    const wcHtml = wordCloud.length
+      ? `<div class="word-cloud">${wordCloud.map(([w, c]) => {
+          const sz = Math.round(12 + (c / maxWc) * 9);
+          return `<span class="wc-tag" style="font-size:${sz}px">${esc(w)} <small>×${c}</small></span>`;
+        }).join("")}</div>`
+      : "";
     panel.innerHTML = `
       <div class="card chat-summary-card" style="margin-bottom:14px">
         <div class="card-head">
-          <h2>高频重点弹幕汇总</h2>
+          <h2>高频重点弹幕汇总 & 课堂词云</h2>
           <span class="pill ${d.chatHighlights?.length || summary.repeated.length ? "pill-warn" : "pill-ok"}">共 ${summary.total} 条 · 去重 ${summary.unique} 条</span>
         </div>
         ${
@@ -1475,6 +1541,7 @@
             : `<p class="small muted" style="margin:0 0 10px">当相同观点弹幕出现 ≥3 次时，系统自动标为「重点高频」提醒老师。</p>`
         }
         <div class="chat-summary-list">${summaryRows}</div>
+        ${wcHtml ? `<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px"><span class="small">课堂热词词云：</span>${wcHtml}</div>` : ""}
       </div>
       <div class="card">
         <div class="card-head">
@@ -1898,11 +1965,16 @@
     });
   }
 
-  /* ===== 评论区（师生长文讨论 + 回复 + 置顶/隐藏/表扬） ===== */
+  /* ===== 评论区（师生长文讨论 + 回复 + 点赞热度排序 + 置顶/隐藏/表扬） ===== */
   function renderCommentsPanel(panel, d) {
     const comments = (d.comments || [])
       .slice()
-      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.ts - a.ts);
+      .sort((a, b) => {
+        const pDiff = Number(!!b.pinned) - Number(!!a.pinned);
+        if (pDiff !== 0) return pDiff;
+        if (commentSortMode === "hot") return (b.likes || 0) - (a.likes || 0) || b.ts - a.ts;
+        return b.ts - a.ts;
+      });
     const byUID = new Map((d.comments || []).map((c) => [c.uid, c]));
     const htmlList = comments.length
       ? comments
@@ -1912,6 +1984,7 @@
               <div class="row between">
                 <div><strong>${esc(c.by)}</strong> <span class="small">${fmtTime(c.ts)}</span> ${c.pinned ? `<span class="pin-badge">精华置顶</span>` : ""}</div>
                 <div class="row">
+                  ${!d.finished ? `<button type="button" class="btn btn-sm ${c.likedByMe ? "btn-liked" : ""}" data-clike="${esc(c.uid)}">👍 ${c.likes || 0}</button>` : `<span class="small">👍 ${c.likes || 0}</span>`}
                   ${!d.finished ? `<button type="button" class="btn btn-sm btn-ghost" data-reply="${esc(c.uid)}">回复</button>` : ""}
                   ${isTeacher && !d.finished && c.num ? `<button type="button" class="btn btn-sm btn-praise" data-cpraise="${esc(c.num)}" data-pname="${esc(c.by)}">表扬</button>` : ""}
                   ${isTeacher && !d.finished ? `<button type="button" class="btn btn-sm" data-cpin="${esc(c.uid)}">${c.pinned ? "取消置顶" : "置顶"}</button><button type="button" class="btn btn-sm btn-ghost" data-chide="${esc(c.uid)}">隐藏</button>` : ""}
@@ -1928,7 +2001,10 @@
       <div class="card">
         <div class="card-head">
           <h2>课堂讨论评论区（${comments.length}）</h2>
-          <span class="pill pill-brand">支持 500 字深度讨论</span>
+          <div class="row">
+            <button type="button" class="btn btn-sm ${commentSortMode === "new" ? "btn-primary" : ""}" id="btnSortNew">最新</button>
+            <button type="button" class="btn btn-sm ${commentSortMode === "hot" ? "btn-primary" : ""}" id="btnSortHot">最热优先</button>
+          </div>
         </div>
         ${
           replyTarget
@@ -1946,6 +2022,8 @@
         <div style="margin-top:16px">${htmlList}</div>
       </div>
     `;
+    $("btnSortNew").onclick = () => { commentSortMode = "new"; renderCommentsPanel(panel, d); };
+    $("btnSortHot").onclick = () => { commentSortMode = "hot"; renderCommentsPanel(panel, d); };
     if ($("btnCancelReply")) {
       $("btnCancelReply").onclick = () => { replyTarget = null; renderCommentsPanel(panel, d); };
     }
@@ -1963,6 +2041,9 @@
         } catch (err) { say(err.message); }
       };
     }
+    panel.querySelectorAll("[data-clike]").forEach((btn) => {
+      btn.onclick = async () => { try { await api("likeComment", { uid: btn.dataset.clike }); pullState(true); } catch (e) { say(e.message); } };
+    });
     panel.querySelectorAll("[data-reply]").forEach((btn) => {
       btn.onclick = () => {
         replyTarget = byUID.get(btn.dataset.reply) || null;
@@ -2034,6 +2115,7 @@
           <div class="row" style="margin-bottom:14px">
             <button type="button" class="btn btn-accent" id="btnStartBuzz" ${d.finished ? "disabled" : ""}>${bz?.open ? "重新开启新一轮抢答" : "发起抢答"}</button>
             ${bz?.open && !d.finished ? `<button type="button" class="btn btn-danger" id="btnStopBuzz">结束抢答</button>` : ""}
+            ${!d.finished ? `<button type="button" class="btn btn-sm" data-timer="60">⏱ 1分钟讨论</button><button type="button" class="btn btn-sm" data-timer="180">⏱ 3分钟讨论</button>` : ""}
           </div>
           <h3>抢答手速榜（按服务器入库顺序）</h3>
           ${
@@ -2070,6 +2152,9 @@
         try { await api("buzz", { action: "stop" }); say("已结束本轮抢答"); pullState(true); } catch (e) { say(e.message); }
       };
     }
+    panel.querySelectorAll("[data-timer]").forEach((btn) => {
+      btn.onclick = async () => { try { await api("timer", { action: "start", seconds: Number(btn.dataset.timer), title: "小组讨论倒计时" }); say("已启动课堂倒计时"); pullState(true); } catch (e) { say(e.message); } };
+    });
     panel.querySelectorAll("[data-bz-praise]").forEach((btn) => {
       btn.onclick = () => praiseStudent(btn.dataset.bzPraise, btn.dataset.pname, "抢答优胜表扬");
     });

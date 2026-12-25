@@ -38,6 +38,7 @@ type Server struct {
 	Store        *store.Store
 	Bank         *bank.Bank
 	Archive      *archive.Manager
+	Hub          *SSEHub
 	TeacherURL   string
 	PublicOrigin string
 	Port         int
@@ -58,6 +59,7 @@ func New(s *store.Store, b *bank.Bank, root string, port int, publicOrigin strin
 		Store:        s,
 		Bank:         b,
 		Archive:      archive.NewManager(s, root),
+		Hub:          NewSSEHub(),
 		TeacherURL:   fmt.Sprintf("http://127.0.0.1:%d", port),
 		PublicOrigin: publicOrigin,
 		Port:         port,
@@ -123,6 +125,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodGet {
+		if path == "/v3/stream" {
+			s.Hub.ServeHTTP(w, r)
+			return
+		}
 		if m := shortRe.FindStringSubmatch(strings.ToLower(path)); m != nil {
 			s.handleShortLink(w, m[1])
 			return
@@ -211,6 +217,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	op := strings.TrimPrefix(strings.TrimPrefix(path, "/"), "v3/")
 	s.handleAPI(w, r, op, b)
+	if b.ID != "" && op != "state" && op != "info" && op != "bank" && op != "courses" && op != "practice" {
+		s.Hub.Notify(b.ID, op)
+	}
 }
 
 func (s *Server) handleShortLink(w http.ResponseWriter, code string) {
@@ -949,6 +958,45 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		_, _ = s.Store.AddEvent(b.ID, "done", true, "", b.UID, now)
 		writeJSON(w, http.StatusOK, true)
 		return
+	case "likeComment":
+		if !validStr(b.UID, 64) {
+			writeJSON(w, http.StatusBadRequest, "请求无效")
+			return
+		}
+		actor := num
+		if teacher {
+			actor = "teacher"
+		}
+		var exists int
+		if s.Store.DB.QueryRow(`SELECT 1 FROM events WHERE id=? AND kind='commentLike' AND uid=? AND num=?`, b.ID, b.UID, actor).Scan(&exists) == nil {
+			_, _ = s.Store.DB.Exec(`DELETE FROM events WHERE id=? AND kind='commentLike' AND uid=? AND num=?`, b.ID, b.UID, actor)
+			writeJSON(w, http.StatusOK, false)
+			return
+		}
+		_, _ = s.Store.AddEvent(b.ID, "commentLike", true, actor, b.UID, now)
+		writeJSON(w, http.StatusOK, true)
+		return
+	case "timer":
+		if !teacher {
+			writeJSON(w, http.StatusForbidden, "仅教师可以控制课堂计时器")
+			return
+		}
+		if b.Action == "stop" {
+			_, _ = s.Store.AddEvent(b.ID, "timer", map[string]any{"ends": 0, "label": ""}, "", "", now)
+			writeJSON(w, http.StatusOK, true)
+			return
+		}
+		sec := b.Seconds
+		if sec < 10 || sec > 3600 {
+			sec = 180
+		}
+		label := strings.TrimSpace(b.Title)
+		if label == "" {
+			label = "分组讨论倒计时"
+		}
+		_, _ = s.Store.AddEvent(b.ID, "timer", map[string]any{"ends": now + int64(sec)*1000, "label": label}, "", "", now)
+		writeJSON(w, http.StatusOK, true)
+		return
 	case "buzz":
 		switch b.Action {
 		case "start":
@@ -1300,7 +1348,21 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		chatOut = append(chatOut, item)
 	}
 
-	// Comments (讨论区)
+	// Comments & Likes (讨论区与点赞热度)
+	commentLikes := make(map[string]int)
+	myLikedComments := make(map[string]bool)
+	actorKey := num
+	if teacher {
+		actorKey = "teacher"
+	}
+	for _, e := range es {
+		if e.Kind == "commentLike" {
+			commentLikes[e.UID]++
+			if e.Num == actorKey {
+				myLikedComments[e.UID] = true
+			}
+		}
+	}
 	commentsOut := make([]map[string]any, 0)
 	for _, e := range es {
 		if e.Kind != "comment" || hiddenComments[e.UID] {
@@ -1317,25 +1379,38 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		if e.Num == "" {
 			by = "教师"
 		} else if nm, ok := nameByNum[e.Num]; ok && nm != "" {
-			if teacher || e.Num == num {
-				by = nm
-			} else {
-				by = nm
-			}
+			by = nm
 		}
 		cItem := map[string]any{
-			"uid":     e.UID,
-			"text":    cv.Text,
-			"replyTo": cv.ReplyTo,
-			"ts":      e.TS,
-			"by":      by,
-			"pinned":  pinnedComments[e.UID],
-			"isMine":  e.Num != "" && e.Num == num,
+			"uid":       e.UID,
+			"text":      cv.Text,
+			"replyTo":   cv.ReplyTo,
+			"ts":        e.TS,
+			"by":        by,
+			"pinned":    pinnedComments[e.UID],
+			"likes":     commentLikes[e.UID],
+			"likedByMe": myLikedComments[e.UID],
+			"isMine":    e.Num != "" && e.Num == num,
 		}
 		if teacher && e.Num != "" {
 			cItem["num"] = e.Num
 		}
 		commentsOut = append(commentsOut, cItem)
+	}
+
+	// Classroom Timer (讨论倒计时)
+	var timerOut any = nil
+	for i := len(es) - 1; i >= 0; i-- {
+		if es[i].Kind == "timer" {
+			var tv struct {
+				Ends  int64  `json:"ends"`
+				Label string `json:"label"`
+			}
+			if json.Unmarshal(es[i].Val, &tv) == nil && tv.Ends > now {
+				timerOut = map[string]any{"ends": tv.Ends, "label": tv.Label}
+			}
+			break
+		}
 	}
 
 	// Buzz (抢答)
@@ -1524,6 +1599,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 			"chat":           chatOut,
 			"chatHighlights": chatHighlights,
 			"comments":       commentsOut,
+			"timer":          timerOut,
 			"buzz":           buzzOut,
 			"leaderboard":    leaderboard,
 			"myPraises":      myPraises,
@@ -1642,6 +1718,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		"chatHighlights": chatHighlights,
 		"mutedWords":     mutedWords,
 		"comments":       commentsOut,
+		"timer":          timerOut,
 		"buzz":           buzzOut,
 		"praises":        praisesOut,
 		"leaderboard":    leaderboard,
@@ -1663,13 +1740,20 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 	})
 }
 
-// lanOrigin resolves the QR address at request time so that switching Wi-Fi or
-// phone hotspot takes effect immediately without restarting the server.
+// lanOrigin resolves the QR address at request time, supporting reverse proxy
+// headers (X-Forwarded-Proto / X-Forwarded-Host) as well as Wi-Fi/hotspot switching.
 func (s *Server) lanOrigin(r *http.Request, preferredIP string) string {
 	if preferredIP != "" {
 		if ip, err := PickLANIP(preferredIP); err == nil && ip != "127.0.0.1" {
 			return "http://" + net.JoinHostPort(ip, strconv.Itoa(s.Port))
 		}
+	}
+	if xfHost := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0]); xfHost != "" {
+		proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+		if proto != "https" {
+			proto = "http"
+		}
+		return proto + "://" + xfHost
 	}
 	if host, _, err := net.SplitHostPort(r.Host); err == nil {
 		ip := net.ParseIP(strings.Trim(host, "[]"))
