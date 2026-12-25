@@ -176,3 +176,11 @@ docs(exam): 按局域网版真实代码重写 D1-D4 与 D6-D8 文档
 docs(delivery): 更新运行卡、CHANGELOG 与 .gitignore 归档忽略规则
 chore(build): 重新打包 05-实施成果/classroom.cjs
 ```
+
+
+## [2026-12-25] Go + SQLite 单二进制重构与现代教学工作台 UI 大改（`refactor/go-modern-ui`）
+
+1. 架构迁移：新增 `cmd/classflow/` 与 `internal/{bank,store,archive,server}/`，使用 Go + `modernc.org/sqlite` + `net/http` + `//go:embed` 实现单文件免安装服务，完全兼容原有 5 张 SQLite 表与全部 25 个 `/v3/*` 接口。
+2. UI 大改：重写 `internal/server/web/{index.html,app.css,app.js,embed.js,textbook.html}`，采用现代教学工作台风（侧边栏 + 顶部操作栏 + 4 列投影友好 KPI 卡片 + 暗色弹幕墙/放映舞台 + ≥44px 移动端适配）。
+3. 交付产物：新增 `05-实施成果/ClassFlow-go.exe`、`05-实施成果/Start-Go.cmd` 与 `GO_ARCHITECTURE.md`；保留 `exam-lan` 原版 Node.js 分支作为保底。
+4. 验证：`go test -v ./...` 全部通过（`TestFullClassroomFlowAndArchive` PASS），`node --check` 语法检查与 `05-实施成果/audit-security.js` 安全扫描均 0 错误。

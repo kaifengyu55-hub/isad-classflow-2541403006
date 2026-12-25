@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ClassFlow 教学工作台 · Go 版</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <div id="msg" role="alert" aria-live="polite"></div>
+
+  <div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar" aria-label="主导航">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M3 8.5L12 4L21 8.5L12 13L3 8.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M6 10.5V16.2C6 16.2 8.7 19 12 19C15.3 19 18 16.2 18 16.2V10.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <strong>ClassFlow</strong>
+          <span>教学工作台 · Go</span>
+        </div>
+      </div>
+
+      <div class="sidebar-meta">
+        <span class="role-badge" id="roleBadge">教师工作台</span>
+        <span class="conn-dot" id="connDot" title="连接状态"><i></i><span id="connText">就绪</span></span>
+      </div>
+
+      <nav class="side-nav" id="sideNav"></nav>
+
+      <div class="sidebar-foot" id="sideFoot">
+        <button type="button" class="side-link" id="btnQuickBack" hidden>← 返回全部课堂</button>
+        <div class="engine-note">Go + SQLite 单二进制</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="pageTitle">全部课堂</h1>
+          <span class="topbar-sub" id="pageSub">局域网免安装 · 零外部运行时</span>
+        </div>
+        <div class="topbar-right" id="topbarActions"></div>
+      </header>
+
+      <main class="content">
+        <section id="home"></section>
+
+        <section id="room" hidden>
+          <div id="notice"></div>
+          <div id="kpiGrid" class="kpi-grid"></div>
+          <div id="mobileTabs" class="mobile-tabs"></div>
+          <div id="formArea"></div>
+          <div id="panel"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="qrDialog" class="qr-dialog">
+    <div class="qr-dialog-inner">
+      <div class="qr-dialog-head">
+        <div>
+          <h2>扫码加入课堂</h2>
+          <p class="muted" id="qrHelp">连接同一局域网 Wi-Fi 后用手机扫码</p>
+        </div>
+        <button type="button" class="btn btn-ghost" id="btnCloseQR">关闭</button>
+      </div>
+      <div class="qr-stage">
+        <canvas id="largeQR" width="320" height="320"></canvas>
+      </div>
+      <div class="qr-code-line">
+        <span class="muted">短链接 / 课堂码</span>
+        <strong id="qrShort"></strong>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="wallDialog" class="wall-dialog">
+    <div class="wall-head">
+      <div class="wall-brand">
+        <span class="wall-dot"></span>
+        <strong id="wallTitle">课堂互动弹幕墙</strong>
+      </div>
+      <button type="button" class="btn btn-wall" id="btnCloseWall">退出大屏 (ESC)</button>
+    </div>
+    <div class="wall-lane" id="wallLane"></div>
+    <div class="wall-empty" id="wallEmpty">学生在手机端发送弹幕后将实时显示在这里</div>
+  </dialog>
+
+  <div id="stage" class="stage" hidden>
+    <div id="slideView" class="slide-view"></div>
+    <div class="stage-tools">
+      <button type="button" class="btn btn-wall" id="btnSlidePrev">上一页</button>
+      <span id="slideCounter" class="stage-counter">1 / 1</span>
+      <button type="button" class="btn btn-wall" id="btnSlideNext">下一页</button>
+      <button type="button" class="btn btn-wall" id="btnStageQR">投屏二维码</button>
+      <button type="button" class="btn btn-primary" id="btnStageClose">退出放映</button>
+    </div>
+  </div>
+
+  <script src="/assets/zip-browser.js"></script>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
