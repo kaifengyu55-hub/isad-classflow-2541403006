@@ -1,6 +1,9 @@
 # 知堂教学工作台（ClassFlow Go 版）· 运行卡与成果索引
 
-本目录是期末上机考试的可运行成果入口（D5）。**当前主程序是 `ClassFlow.exe`**（Go 单二进制，与交付包中的 `ClassFlow-go.exe` 为同一份程序）：内置 HTTP 服务、SQLite（纯 Go 驱动 `modernc.org/sqlite`）、二维码生成、前端页面与课程题库，数据落在程序旁的 `attendance.sqlite`。源码在仓库根目录 `cmd/classflow/main.go`、`internal/server/server.go`、`internal/server/archive/records.go` 与 `internal/server/web/`，执行 `go build -o 05-实施成果/ClassFlow.exe ./cmd/classflow` 重新生成。
+> [!IMPORTANT]
+> **公网穿透联网前提**：本地开公网穿透时，教师电脑本身需要能连上互联网并访问 Cloudflare（完全断网时只能用局域网或热点模式）。
+
+本目录是期末上机考试的可运行成果入口（D5）。**当前主程序是 `ClassFlow.exe`**（Go 单二进制，与交付包中的 `ClassFlow-go.exe` 为同一份程序）：内置 HTTP 服务、SSE 实时广播、SQLite（纯 Go 驱动 `modernc.org/sqlite`）、二维码生成、前端页面与课程题库，数据落在程序旁的 `attendance.sqlite`。源码在仓库根目录 `cmd/classflow/main.go`、`internal/server/` 与 `internal/server/web/`，执行 `go build -o 05-实施成果/ClassFlow.exe ./cmd/classflow` 重新生成。
 
 ## 一、进入与运行
 
@@ -21,6 +24,7 @@
 | `LAN_IP` | 自动评分选择 | 指定学生访问的本机 IPv4（必须属于本机网卡） |
 | `PUBLIC_URL` | 无 | 反向代理/公网入口时覆盖展示用 origin |
 | `OPEN_BROWSER` | 未设置 | 设为 `1` 时启动后自动打开教师工作台 |
+| `CLASSFLOW_TUNNEL` | 未设置 | 设为 `1` 时启动自动开启 Cloudflare 公网穿透（等价 `-tunnel`） |
 | `CLASSFLOW_IDLE_MS` | 无 | 空闲自动退出毫秒数（按需启动器使用） |
 
 ## 二、目录清单
@@ -65,4 +69,4 @@
 2. 确认启动窗口显示的「学生访问地址」是局域网 IPv4（如 `172.20.10.3`），不能是 `127.0.0.1` 或 `169.254.*`。二维码地址会随当前网络与请求主机实时计算，切换网络后刷新教师页面即可；多网卡选错时用 `LAN_IP` 指定后重启。
 3. 在手机浏览器直接打开该地址，确认能加载页面；若超时，检查 Windows 防火墙对 `classflow-go.exe` 的入站放行（公用与专用网络均需允许 TCP）。
 4. 短地址显示过期或 410：签到时长已到或教师停止了签到；已签到者可用原浏览器继续。
-- 局域网 HTTP 不加密：仅限可信网络与虚构数据；正式跨网授课需学校批准的 HTTPS 服务与身份认证。
+- 局域网直连使用 HTTP 明文，仅限可信网络与虚构数据；如需外网或 4G/5G 手机直接访问，请在界面点击「一键开启公网穿透」（需联网访问 Cloudflare）或使用仓库内 Docker + Caddy 自动 HTTPS 部署。

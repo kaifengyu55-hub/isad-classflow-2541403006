@@ -6,7 +6,8 @@
 
 1. 后端引擎：Go 1.27 + 标准库 `net/http` + `modernc.org/sqlite`（WAL 模式、`busy_timeout=5000`、`MaxOpenConns(1)` 序列化写入）。
 2. 资源内嵌：通过 `//go:embed` 将 `index.html`、`app.css`、`app.js`、`zip-browser.js`、`embed.js`、`textbook.html`、课程题库 `quiz.html`（100 道单选题）与 `bank.json`（12 章节 + 100 道真题）全部编译进单一可执行文件。
-3. 协议兼容：完整保留原有 5 张 SQLite 表（`lessons`、`marks`、`rooms`、`tickets`、`events`）、`SHA-256` 十进制摘要格式、Mulberry32 可复现点名算法、全部 25 个 `/v3/*` 业务操作、`/s/<short>` 短链重定向、`/embed.js`、`/textbook/<chapter>` 与 `/classflow-alive` 探活。
+3. 协议兼容与扩展：完整保留原有 5 张 SQLite 表（`lessons`、`marks`、`rooms`、`tickets`、`events`）、`SHA-256` 十进制摘要格式、Mulberry32 可复现点名算法、核心 25 个 `/v3/*` 业务操作及后续扩展的 SSE（`GET /v3/stream`）、公网穿透（`/v3/tunnel`）、抢答/表扬/评论点赞/倒计时/名单补录接口；完整保留 `/s/<short>` 短链、`/embed.js`、`/textbook/<chapter>` 与 `/classflow-alive` 探活。
+   **公网穿透前提**：本地开公网穿透时，教师电脑本身需要能连上互联网并访问 Cloudflare（完全断网时只能用局域网或热点模式）。
 4. 数据归档：等价实现 7 文件脱敏归档（`roster.json`、`questions.json`、`answers.json`、`danmaku.json`、`rollcall.json`、`summary.json`、`summary.csv`），自动执行姓名替换、学号掩码、`SHA-256` 匿名化别名以及 8 至 12 位独立数字正则清洗。
 
 ## 二、现代教学工作台 UI 重构
