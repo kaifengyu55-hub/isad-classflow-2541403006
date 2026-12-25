@@ -285,6 +285,12 @@ type apiRequest struct {
 	SlideTitle string             `json:"slideTitle"`
 	Chapter    string             `json:"chapter"`
 	Mode       string             `json:"mode"`
+	Reason     string             `json:"reason"`
+	Points     int                `json:"points"`
+	Action     string             `json:"action"`
+	Word       string             `json:"word"`
+	ReplyTo    string             `json:"replyTo"`
+	LanIP      string             `json:"lanIp"`
 }
 
 func isLocalTeacherRequest(r *http.Request, port int, teacherURL string) bool {
@@ -601,6 +607,67 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		_, _ = s.Store.AddEvent(b.ID, "hiddenChat", true, "", b.UID, now)
 		writeJSON(w, http.StatusOK, true)
 		return
+	case "pinChat":
+		if !teacher {
+			writeJSON(w, http.StatusForbidden, "仅教师可以管理弹幕")
+			return
+		}
+		if !validStr(b.UID, 64) {
+			writeJSON(w, http.StatusBadRequest, "请求无效")
+			return
+		}
+		var one int
+		if s.Store.DB.QueryRow(`SELECT 1 FROM events WHERE id=? AND kind='chat' AND uid=?`, b.ID, b.UID).Scan(&one) != nil {
+			writeJSON(w, http.StatusNotFound, "找不到弹幕")
+			return
+		}
+		var cur string
+		_ = s.Store.DB.QueryRow(`SELECT val FROM events WHERE id=? AND kind='pinnedChat' AND uid=? ORDER BY rowid DESC LIMIT 1`, b.ID, b.UID).Scan(&cur)
+		nextVal := cur != "true"
+		_, _ = s.Store.DB.Exec(`DELETE FROM events WHERE id=? AND kind='pinnedChat' AND uid=?`, b.ID, b.UID)
+		if nextVal {
+			_, _ = s.Store.AddEvent(b.ID, "pinnedChat", true, "", b.UID, now)
+		}
+		writeJSON(w, http.StatusOK, nextVal)
+		return
+	case "clearChat":
+		if !teacher {
+			writeJSON(w, http.StatusForbidden, "仅教师可以管理弹幕")
+			return
+		}
+		rowsChat, err := s.Store.DB.Query(`SELECT uid FROM events WHERE id=? AND kind='chat'`, b.ID)
+		if err == nil {
+			var uids []string
+			for rowsChat.Next() {
+				var u string
+				if rowsChat.Scan(&u) == nil {
+					uids = append(uids, u)
+				}
+			}
+			rowsChat.Close()
+			for _, u := range uids {
+				_, _ = s.Store.AddEvent(b.ID, "hiddenChat", true, "", u, now)
+			}
+		}
+		writeJSON(w, http.StatusOK, true)
+		return
+	case "muteWord", "unmuteWord":
+		if !teacher {
+			writeJSON(w, http.StatusForbidden, "仅教师可以管理弹幕")
+			return
+		}
+		wTrim := strings.TrimSpace(b.Word)
+		if !validStr(wTrim, 30) {
+			writeJSON(w, http.StatusBadRequest, "请输入 1 至 30 字关键词")
+			return
+		}
+		if op == "muteWord" {
+			_, _ = s.Store.AddEvent(b.ID, "muteWord", true, "", strings.ToLower(wTrim), now)
+		} else {
+			_, _ = s.Store.DB.Exec(`DELETE FROM events WHERE id=? AND kind='muteWord' AND uid=?`, b.ID, strings.ToLower(wTrim))
+		}
+		writeJSON(w, http.StatusOK, true)
+		return
 	case "chat":
 		if !validStr(b.Message, 160) {
 			writeJSON(w, http.StatusBadRequest, "请求无效")
@@ -612,6 +679,26 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 			writeJSON(w, http.StatusForbidden, "教师已暂停弹幕")
 			return
 		}
+		msgTrim := strings.TrimSpace(b.Message)
+		if !teacher {
+			mRows, err := s.Store.DB.Query(`SELECT uid FROM events WHERE id=? AND kind='muteWord'`, b.ID)
+			if err == nil {
+				msgLow := strings.ToLower(msgTrim)
+				var blocked bool
+				for mRows.Next() {
+					var mw string
+					if mRows.Scan(&mw) == nil && mw != "" && strings.Contains(msgLow, mw) {
+						blocked = true
+						break
+					}
+				}
+				mRows.Close()
+				if blocked {
+					writeJSON(w, http.StatusBadRequest, "内容包含教师设置的课堂屏蔽词")
+					return
+				}
+			}
+		}
 		who := num
 		if teacher {
 			who = ""
@@ -621,8 +708,79 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 			writeJSON(w, http.StatusBadRequest, "请稍后再发")
 			return
 		}
-		_, _ = s.Store.AddEvent(b.ID, "chat", strings.TrimSpace(b.Message), who, "", now)
+		_, _ = s.Store.AddEvent(b.ID, "chat", msgTrim, who, "", now)
 		writeJSON(w, http.StatusOK, true)
+		return
+	case "praise":
+		if !teacher {
+			writeJSON(w, http.StatusForbidden, "仅教师可以表扬学生")
+			return
+		}
+		if !numRe.MatchString(num) {
+			writeJSON(w, http.StatusBadRequest, "请选择有效学号")
+			return
+		}
+		pts := b.Points
+		if pts < 1 || pts > 5 {
+			pts = 1
+		}
+		reason := strings.TrimSpace(b.Reason)
+		if reason == "" {
+			reason = "课堂积极互动"
+		}
+		if rs := []rune(reason); len(rs) > 60 {
+			reason = string(rs[:60])
+		}
+		_, _ = s.Store.AddEvent(b.ID, "praise", map[string]any{
+			"reason": reason,
+			"points": pts,
+		}, num, "", now)
+		writeJSON(w, http.StatusOK, true)
+		return
+	case "comment":
+		if !validStr(b.Message, 500) {
+			writeJSON(w, http.StatusBadRequest, "评论内容需在 1 至 500 字以内")
+			return
+		}
+		who := num
+		if teacher {
+			who = ""
+		}
+		var one int
+		if s.Store.DB.QueryRow(`SELECT 1 FROM events WHERE id=? AND kind='comment' AND num=? AND ts>?`, b.ID, who, now-2000).Scan(&one) == nil {
+			writeJSON(w, http.StatusBadRequest, "评论发送太快，请稍后再试")
+			return
+		}
+		replyTo := ""
+		if validStr(b.ReplyTo, 64) {
+			replyTo = strings.TrimSpace(b.ReplyTo)
+		}
+		_, _ = s.Store.AddEvent(b.ID, "comment", map[string]any{
+			"text":    strings.TrimSpace(b.Message),
+			"replyTo": replyTo,
+		}, who, "", now)
+		writeJSON(w, http.StatusOK, true)
+		return
+	case "hideComment":
+		if !teacher || !validStr(b.UID, 64) {
+			writeJSON(w, http.StatusForbidden, "仅教师可以管理评论")
+			return
+		}
+		_, _ = s.Store.AddEvent(b.ID, "hiddenComment", true, "", b.UID, now)
+		writeJSON(w, http.StatusOK, true)
+		return
+	case "pinComment":
+		if !teacher || !validStr(b.UID, 64) {
+			writeJSON(w, http.StatusForbidden, "仅教师可以置顶评论")
+			return
+		}
+		var cur string
+		_ = s.Store.DB.QueryRow(`SELECT val FROM events WHERE id=? AND kind='pinnedComment' AND uid=? LIMIT 1`, b.ID, b.UID).Scan(&cur)
+		_, _ = s.Store.DB.Exec(`DELETE FROM events WHERE id=? AND kind='pinnedComment' AND uid=?`, b.ID, b.UID)
+		if cur != "true" {
+			_, _ = s.Store.AddEvent(b.ID, "pinnedComment", true, "", b.UID, now)
+		}
+		writeJSON(w, http.StatusOK, cur != "true")
 		return
 	case "close":
 		if !teacher {
@@ -661,11 +819,23 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 	var questions []quizParsed
 	stopped := make(map[string]bool)
 	hidden := make(map[string]bool)
+	pinnedChats := make(map[string]bool)
+	hiddenComments := make(map[string]bool)
+	pinnedComments := make(map[string]bool)
 	doneHands := make(map[string]bool)
+	buzzStopped := make(map[string]bool)
+	mutedWordsMap := make(map[string]bool)
 	statusMap := make(map[string]string)
 	remarkMap := make(map[string]string)
 	votesMap := make(map[string]int)
 	chatPaused := false
+
+	type buzzRoundParsed struct {
+		UID   string
+		Title string
+		TS    int64
+	}
+	var lastBuzz *buzzRoundParsed
 
 	for _, e := range es {
 		switch e.Kind {
@@ -688,8 +858,26 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 			stopped[e.UID] = true
 		case "hiddenChat":
 			hidden[e.UID] = true
+		case "pinnedChat":
+			pinnedChats[e.UID] = true
+		case "hiddenComment":
+			hiddenComments[e.UID] = true
+		case "pinnedComment":
+			pinnedComments[e.UID] = true
+		case "muteWord":
+			if e.UID != "" {
+				mutedWordsMap[e.UID] = true
+			}
 		case "done":
 			doneHands[e.UID] = true
+		case "buzzRound":
+			var br struct {
+				Title string `json:"title"`
+			}
+			_ = json.Unmarshal(e.Val, &br)
+			lastBuzz = &buzzRoundParsed{UID: e.UID, Title: br.Title, TS: e.TS}
+		case "buzzStop":
+			buzzStopped[e.UID] = true
 		case "status":
 			var v string
 			if json.Unmarshal(e.Val, &v) == nil {
@@ -761,6 +949,56 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		_, _ = s.Store.AddEvent(b.ID, "done", true, "", b.UID, now)
 		writeJSON(w, http.StatusOK, true)
 		return
+	case "buzz":
+		switch b.Action {
+		case "start":
+			if !teacher {
+				writeJSON(w, http.StatusForbidden, "仅教师可以发起抢答")
+				return
+			}
+			if lastBuzz != nil && !buzzStopped[lastBuzz.UID] {
+				_, _ = s.Store.AddEvent(b.ID, "buzzStop", true, "", lastBuzz.UID, now)
+			}
+			title := strings.TrimSpace(b.Title)
+			if title == "" {
+				title = "课堂限时抢答"
+			}
+			if rs := []rune(title); len(rs) > 80 {
+				title = string(rs[:80])
+			}
+			_, _ = s.Store.AddEvent(b.ID, "buzzRound", map[string]any{"title": title}, "", "", now)
+			writeJSON(w, http.StatusOK, true)
+			return
+		case "stop":
+			if !teacher {
+				writeJSON(w, http.StatusForbidden, "仅教师可以结束抢答")
+				return
+			}
+			if lastBuzz != nil && !buzzStopped[lastBuzz.UID] {
+				_, _ = s.Store.AddEvent(b.ID, "buzzStop", true, "", lastBuzz.UID, now)
+			}
+			writeJSON(w, http.StatusOK, true)
+			return
+		case "grab":
+			if !student {
+				writeJSON(w, http.StatusBadRequest, "仅学生可参与抢答")
+				return
+			}
+			if lastBuzz == nil || buzzStopped[lastBuzz.UID] || l.Finished != 0 {
+				writeJSON(w, http.StatusBadRequest, "当前没有进行中的抢答")
+				return
+			}
+			n, _ := s.Store.AddEvent(b.ID, "buzz", true, num, lastBuzz.UID, now)
+			if n == 0 {
+				writeJSON(w, http.StatusConflict, "本轮你已抢答过")
+				return
+			}
+			writeJSON(w, http.StatusOK, true)
+			return
+		default:
+			writeJSON(w, http.StatusBadRequest, "无效的抢答操作")
+			return
+		}
 	case "status":
 		if !teacher || !isAllowedStatus(b.Status) || !numRe.MatchString(num) {
 			writeJSON(w, http.StatusBadRequest, "请求无效")
@@ -988,13 +1226,47 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 	for _, r := range rows {
 		nameByNum[r.Num] = r.Name
 	}
+	if !teacher {
+		if marksAll, err := s.Store.ListMarks(b.ID); err == nil {
+			for _, m := range marksAll {
+				nameByNum[m.Num] = m.Name
+			}
+		}
+	}
+	for _, p := range people {
+		if _, ok := nameByNum[p.Num]; !ok {
+			nameByNum[p.Num] = p.Name
+		}
+	}
 
 	var visibleChats []store.EventRow
+	chatFreq := make(map[string]int)
 	for _, e := range es {
 		if e.Kind == "chat" && !hidden[e.UID] {
 			visibleChats = append(visibleChats, e)
+			var txt string
+			if json.Unmarshal(e.Val, &txt) == nil {
+				t := strings.TrimSpace(txt)
+				if t != "" {
+					chatFreq[t]++
+				}
+			}
 		}
 	}
+	chatHighlights := make([]map[string]any, 0)
+	for txt, cnt := range chatFreq {
+		if cnt >= 3 {
+			chatHighlights = append(chatHighlights, map[string]any{"text": txt, "count": cnt})
+		}
+	}
+	sort.Slice(chatHighlights, func(i, j int) bool {
+		ci, cj := chatHighlights[i]["count"].(int), chatHighlights[j]["count"].(int)
+		if ci != cj {
+			return ci > cj
+		}
+		return chatHighlights[i]["text"].(string) < chatHighlights[j]["text"].(string)
+	})
+
 	if len(visibleChats) > 80 {
 		visibleChats = visibleChats[len(visibleChats)-80:]
 	}
@@ -1014,8 +1286,222 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		} else if e.Num == num {
 			by = "我"
 		}
-		chatOut = append(chatOut, map[string]any{"text": txt, "uid": e.UID, "ts": e.TS, "by": by})
+		item := map[string]any{
+			"text":   txt,
+			"uid":    e.UID,
+			"ts":     e.TS,
+			"by":     by,
+			"pinned": pinnedChats[e.UID],
+			"freq":   chatFreq[strings.TrimSpace(txt)],
+		}
+		if teacher && e.Num != "" {
+			item["num"] = e.Num
+		}
+		chatOut = append(chatOut, item)
 	}
+
+	// Comments (讨论区)
+	commentsOut := make([]map[string]any, 0)
+	for _, e := range es {
+		if e.Kind != "comment" || hiddenComments[e.UID] {
+			continue
+		}
+		var cv struct {
+			Text    string `json:"text"`
+			ReplyTo string `json:"replyTo"`
+		}
+		if json.Unmarshal(e.Val, &cv) != nil {
+			continue
+		}
+		by := "同学"
+		if e.Num == "" {
+			by = "教师"
+		} else if nm, ok := nameByNum[e.Num]; ok && nm != "" {
+			if teacher || e.Num == num {
+				by = nm
+			} else {
+				by = nm
+			}
+		}
+		cItem := map[string]any{
+			"uid":     e.UID,
+			"text":    cv.Text,
+			"replyTo": cv.ReplyTo,
+			"ts":      e.TS,
+			"by":      by,
+			"pinned":  pinnedComments[e.UID],
+			"isMine":  e.Num != "" && e.Num == num,
+		}
+		if teacher && e.Num != "" {
+			cItem["num"] = e.Num
+		}
+		commentsOut = append(commentsOut, cItem)
+	}
+
+	// Buzz (抢答)
+	var buzzOut map[string]any
+	if lastBuzz != nil {
+		winners := make([]map[string]any, 0)
+		rank := 0
+		myGrabbed := false
+		for _, e := range es {
+			if e.Kind == "buzz" && e.UID == lastBuzz.UID {
+				rank++
+				nm := nameByNum[e.Num]
+				if nm == "" {
+					nm = "同学"
+				}
+				wItem := map[string]any{
+					"rank": rank,
+					"name": nm,
+					"ts":   e.TS,
+				}
+				if teacher || e.Num == num {
+					wItem["num"] = e.Num
+				}
+				if e.Num == num {
+					myGrabbed = true
+				}
+				winners = append(winners, wItem)
+			}
+		}
+		buzzOut = map[string]any{
+			"uid":       lastBuzz.UID,
+			"title":     lastBuzz.Title,
+			"open":      !buzzStopped[lastBuzz.UID] && l.Finished == 0,
+			"ts":        lastBuzz.TS,
+			"winners":   winners,
+			"myGrabbed": myGrabbed,
+		}
+	}
+
+	// Praises & Leaderboard (表扬与积分排行榜：答对题数 + 老师表扬)
+	type scoreAgg struct {
+		Num          string
+		Name         string
+		CorrectCount int
+		PraiseCount  int
+		PraisePoints int
+	}
+	scoreMap := make(map[string]*scoreAgg)
+	ensureScore := func(sNum string) *scoreAgg {
+		if sNum == "" {
+			return nil
+		}
+		if agg, ok := scoreMap[sNum]; ok {
+			return agg
+		}
+		nm := nameByNum[sNum]
+		if nm == "" {
+			nm = sNum
+		}
+		agg := &scoreAgg{Num: sNum, Name: nm}
+		scoreMap[sNum] = agg
+		return agg
+	}
+	for sNum := range nameByNum {
+		ensureScore(sNum)
+	}
+	quizCorrectByUID := make(map[string]int)
+	for _, q := range questions {
+		closed := !quizOpen || lastQuiz == nil || q.UID != lastQuiz.UID
+		if closed {
+			quizCorrectByUID[q.UID] = q.Correct
+		}
+	}
+	for _, e := range es {
+		if e.Kind == "answer" && e.Num != "" {
+			if corr, ok := quizCorrectByUID[e.UID]; ok {
+				var c int
+				if json.Unmarshal(e.Val, &c) == nil && c == corr {
+					if agg := ensureScore(e.Num); agg != nil {
+						agg.CorrectCount++
+					}
+				}
+			}
+		}
+	}
+
+	praisesOut := make([]map[string]any, 0)
+	myPraises := make([]map[string]any, 0)
+	for _, e := range es {
+		if e.Kind != "praise" || e.Num == "" {
+			continue
+		}
+		var pv struct {
+			Reason string `json:"reason"`
+			Points int    `json:"points"`
+		}
+		if json.Unmarshal(e.Val, &pv) != nil {
+			continue
+		}
+		if pv.Points <= 0 {
+			pv.Points = 1
+		}
+		if agg := ensureScore(e.Num); agg != nil {
+			agg.PraiseCount++
+			agg.PraisePoints += pv.Points
+		}
+		nm := nameByNum[e.Num]
+		if nm == "" {
+			nm = e.Num
+		}
+		pItem := map[string]any{
+			"uid":    e.UID,
+			"num":    e.Num,
+			"name":   nm,
+			"reason": pv.Reason,
+			"points": pv.Points,
+			"ts":     e.TS,
+		}
+		praisesOut = append(praisesOut, pItem)
+		if !teacher && e.Num == num {
+			myPraises = append(myPraises, pItem)
+		}
+	}
+
+	lbList := make([]*scoreAgg, 0, len(scoreMap))
+	for _, agg := range scoreMap {
+		lbList = append(lbList, agg)
+	}
+	sort.Slice(lbList, func(i, j int) bool {
+		si := lbList[i].CorrectCount + lbList[i].PraisePoints
+		sj := lbList[j].CorrectCount + lbList[j].PraisePoints
+		if si != sj {
+			return si > sj
+		}
+		if lbList[i].CorrectCount != lbList[j].CorrectCount {
+			return lbList[i].CorrectCount > lbList[j].CorrectCount
+		}
+		return lbList[i].Num < lbList[j].Num
+	})
+	leaderboard := make([]map[string]any, 0, len(lbList))
+	myScore := 0
+	for i, agg := range lbList {
+		total := agg.CorrectCount + agg.PraisePoints
+		if agg.Num == num {
+			myScore = total
+		}
+		entry := map[string]any{
+			"rank":         i + 1,
+			"name":         agg.Name,
+			"correctCount": agg.CorrectCount,
+			"praiseCount":  agg.PraiseCount,
+			"praisePoints": agg.PraisePoints,
+			"totalScore":   total,
+			"isMine":       agg.Num == num,
+		}
+		if teacher || agg.Num == num {
+			entry["num"] = agg.Num
+		}
+		leaderboard = append(leaderboard, entry)
+	}
+
+	mutedWords := make([]string, 0, len(mutedWordsMap))
+	for mw := range mutedWordsMap {
+		mutedWords = append(mutedWords, mw)
+	}
+	sort.Strings(mutedWords)
 
 	var slide any = nil
 	for i := len(es) - 1; i >= 0; i-- {
@@ -1030,17 +1516,23 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 
 	if !teacher {
 		resp := map[string]any{
-			"title":      l.Title,
-			"ends":       l.Ends,
-			"now":        now,
-			"finished":   l.Finished,
-			"chatPaused": chatPaused,
-			"chat":       chatOut,
-			"quizzes":    quizzesOut,
-			"slide":      slide,
-			"raised":     hasHandByNum[num],
-			"task":       "",
-			"called":     int64(0),
+			"title":          l.Title,
+			"ends":           l.Ends,
+			"now":            now,
+			"finished":       l.Finished,
+			"chatPaused":     chatPaused,
+			"chat":           chatOut,
+			"chatHighlights": chatHighlights,
+			"comments":       commentsOut,
+			"buzz":           buzzOut,
+			"leaderboard":    leaderboard,
+			"myPraises":      myPraises,
+			"myScore":        myScore,
+			"quizzes":        quizzesOut,
+			"slide":          slide,
+			"raised":         hasHandByNum[num],
+			"task":           "",
+			"called":         int64(0),
 		}
 		if v, ok := votesMap[num]; ok {
 			resp["vote"] = v
@@ -1107,7 +1599,8 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 		}
 	}
 
-	origin := s.lanOrigin(r)
+	origin := s.lanOrigin(r, b.LanIP)
+	lanCandidates := ListLANIPs()
 	link := origin + "/?join=" + b.ID
 	shortLink := link
 	if strings.HasPrefix(origin, "http://") && strings.HasPrefix(b.ID, "cf-") {
@@ -1139,33 +1632,45 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, op string, b 
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"title":      l.Title,
-		"ends":       l.Ends,
-		"now":        now,
-		"finished":   l.Finished,
-		"chatPaused": chatPaused,
-		"chat":       chatOut,
-		"chatAlerts": chatAlerts,
-		"quizzes":    quizzesOut,
-		"slide":      slide,
-		"calls":      calls,
-		"rows":       rows,
-		"roster":     people,
-		"local":      isLocalTeacherRequest(r, s.Port, s.TeacherURL),
-		"roomCode":   roomCode,
-		"hands":      hands,
-		"pulse":      pulse,
-		"link":       link,
-		"shortLink":  shortLink,
-		"qr":         qrFlat,
-		"size":       qrSize,
-		"started":    l.Started,
+		"title":          l.Title,
+		"ends":           l.Ends,
+		"now":            now,
+		"finished":       l.Finished,
+		"chatPaused":     chatPaused,
+		"chat":           chatOut,
+		"chatAlerts":     chatAlerts,
+		"chatHighlights": chatHighlights,
+		"mutedWords":     mutedWords,
+		"comments":       commentsOut,
+		"buzz":           buzzOut,
+		"praises":        praisesOut,
+		"leaderboard":    leaderboard,
+		"lanCandidates":  lanCandidates,
+		"quizzes":        quizzesOut,
+		"slide":          slide,
+		"calls":          calls,
+		"rows":           rows,
+		"roster":         people,
+		"local":          isLocalTeacherRequest(r, s.Port, s.TeacherURL),
+		"roomCode":       roomCode,
+		"hands":          hands,
+		"pulse":          pulse,
+		"link":           link,
+		"shortLink":      shortLink,
+		"qr":             qrFlat,
+		"size":           qrSize,
+		"started":        l.Started,
 	})
 }
 
 // lanOrigin resolves the QR address at request time so that switching Wi-Fi or
 // phone hotspot takes effect immediately without restarting the server.
-func (s *Server) lanOrigin(r *http.Request) string {
+func (s *Server) lanOrigin(r *http.Request, preferredIP string) string {
+	if preferredIP != "" {
+		if ip, err := PickLANIP(preferredIP); err == nil && ip != "127.0.0.1" {
+			return "http://" + net.JoinHostPort(ip, strconv.Itoa(s.Port))
+		}
+	}
 	if host, _, err := net.SplitHostPort(r.Host); err == nil {
 		ip := net.ParseIP(strings.Trim(host, "[]"))
 		if ip != nil && ip.To4() != nil && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsLinkLocalUnicast() {
@@ -1181,18 +1686,18 @@ func (s *Server) lanOrigin(r *http.Request) string {
 	return "http://" + r.Host
 }
 
-// PickLANIP selects the most likely physical LAN IPv4 address.
-func PickLANIP(override string) (string, error) {
+type LANCandidate struct {
+	Name string `json:"name"`
+	IP   string `json:"ip"`
+	sc   int
+}
+
+func collectLANIPs() []LANCandidate {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return "127.0.0.1", nil
+		return nil
 	}
-	type cand struct {
-		name string
-		ip   string
-		sc   int
-	}
-	var cands []cand
+	var cands []LANCandidate
 	badName := regexp.MustCompile(`(?i)virtual|vmnet|docker|veth|vpn|tun|bridge|wsl|tailscale|bluetooth|蓝牙`)
 	wifiName := regexp.MustCompile(`(?i)wi-?fi|wlan|无线|en0|wlp`)
 	hotspotIP := regexp.MustCompile(`^(192\.168\.137\.|172\.20\.10\.)`)
@@ -1229,23 +1734,37 @@ func PickLANIP(override string) (string, error) {
 			if wifiName.MatchString(iface.Name) {
 				sc += 10
 			}
-			cands = append(cands, cand{name: iface.Name, ip: s, sc: sc})
+			cands = append(cands, LANCandidate{Name: iface.Name, IP: s, sc: sc})
 		}
 	}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].sc > cands[j].sc })
+	return cands
+}
+
+func ListLANIPs() []LANCandidate {
+	cands := collectLANIPs()
+	if cands == nil {
+		return []LANCandidate{}
+	}
+	return cands
+}
+
+// PickLANIP selects the most likely physical LAN IPv4 address.
+func PickLANIP(override string) (string, error) {
+	cands := collectLANIPs()
 	if override != "" {
 		if override == "127.0.0.1" {
 			return override, nil
 		}
 		for _, c := range cands {
-			if c.ip == override {
+			if c.IP == override {
 				return override, nil
 			}
 		}
 		return "", fmt.Errorf("该地址不属于本机网卡: %s", override)
 	}
 	if len(cands) > 0 {
-		return cands[0].ip, nil
+		return cands[0].IP, nil
 	}
 	return "127.0.0.1", nil
 }

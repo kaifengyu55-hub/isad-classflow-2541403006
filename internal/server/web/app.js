@@ -28,6 +28,33 @@
     return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
   }
 
+  /* ===== 弹幕实时总结：完全相同文本超过 DUP_THRESHOLD 条即标记 ===== */
+  const DUP_THRESHOLD = 5;
+  function summarizeChat(chat) {
+    const list = chat || [];
+    const map = new Map();
+    for (const c of list) {
+      const key = String(c?.text ?? "").trim();
+      if (!key) continue;
+      const g = map.get(key) || { text: key, count: 0, last: 0 };
+      g.count++;
+      g.last = Math.max(g.last, c.ts || 0);
+      map.set(key, g);
+    }
+    const groups = Array.from(map.values()).sort((a, b) => b.count - a.count || b.last - a.last);
+    const repeated = groups.filter((g) => g.count > DUP_THRESHOLD);
+    return {
+      total: list.length,
+      unique: groups.length,
+      groups,
+      repeated,
+      dupMap: new Map(groups.filter((g) => g.count > DUP_THRESHOLD).map((g) => [g.text, g.count])),
+    };
+  }
+  function repeatedAlertText(repeated) {
+    return repeated.map((g) => `“${g.text}” 出现 ${g.count} 次`).join("；");
+  }
+
   const ID_RE = /^\d{8,12}$/;
   const STATUS_LIST = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
   const STATUS_PILL = {
@@ -106,6 +133,8 @@
   let quizData = [];
   let quizMode = true;
   let slideIdx = 0;
+  let selectedLanIp = localStorage.getItem("cf_lan_ip") || "";
+  let replyTarget = null;
 
   async function loadCourseQuiz() {
     try {
@@ -621,18 +650,23 @@
   /* ===== 导航 ===== */
   const teacherTabs = [
     { id: "考勤", label: "考勤与名单" },
-    { id: "弹幕", label: "互动弹幕" },
+    { id: "弹幕", label: "弹幕与管理" },
+    { id: "评论", label: "评论区" },
     { id: "测验", label: "随堂测验" },
+    { id: "抢答", label: "抢答与积分" },
+    { id: "点名", label: "点名与举手" },
     { id: "题库", label: "教材与题库" },
-    { id: "点名", label: "公平点名" },
     { id: "课件", label: "课件与 PPT" },
     { id: "归档", label: "学情与归档" },
   ];
   const studentTabs = [
     { id: "答题", label: "随堂答题" },
-    { id: "弹幕", label: "互动弹幕" },
-    { id: "脉搏", label: "课堂脉搏" },
-    { id: "错题", label: "错题与成绩" },
+    { id: "抢答", label: "抢答" },
+    { id: "弹幕", label: "弹幕" },
+    { id: "评论", label: "评论区" },
+    { id: "积分", label: "积分榜" },
+    { id: "脉搏", label: "脉搏" },
+    { id: "错题", label: "错题本" },
   ];
 
   function renderNav() {
@@ -649,14 +683,18 @@
       if (!stateData) return "";
       if (tid === "考勤") return stateData.rows?.length || 0;
       if (tid === "弹幕") return stateData.chat?.length || 0;
+      if (tid === "评论") return stateData.comments?.length || 0;
       if (tid === "测验" || tid === "答题") return stateData.quizzes?.length || 0;
-      if (tid === "点名") return stateData.calls?.length || 0;
+      if (tid === "点名") return stateData.hands?.length ? `✋${stateData.hands.length}` : (stateData.calls?.length || 0);
+      if (tid === "抢答") return stateData.buzz?.open ? "LIVE" : (stateData.leaderboard?.length || "");
+      if (tid === "积分") return stateData.myScore ?? "";
       return "";
     };
     side.innerHTML = list
       .map((t) => {
         const c = countFor(t.id);
-        return `<button type="button" class="nav-item ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}"><span>${t.label}</span>${c !== "" ? `<span class="nav-count">${c}</span>` : ""}</button>`;
+        const pulseCls = t.id === "点名" && isTeacher && (stateData?.hands?.length || 0) > 0 ? " alert-pulse" : "";
+        return `<button type="button" class="nav-item ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}"><span>${t.label}</span>${c !== "" ? `<span class="nav-count${pulseCls}">${c}</span>` : ""}</button>`;
       })
       .join("");
     mobile.innerHTML = list
@@ -994,7 +1032,7 @@
   async function pullState(force) {
     if (!roomId) return;
     try {
-      const next = await api("state");
+      const next = await api("state", isTeacher && selectedLanIp ? { lanIp: selectedLanIp } : {});
       failCount = 0;
       setConn(true, "已同步 " + fmtTime(Date.now()));
       stateData = next;
@@ -1002,7 +1040,14 @@
         tab: activeTab,
         fin: next.finished,
         ends: next.ends,
-        chat: next.chat?.length,
+        link: next.link,
+        chat: next.chat?.map((x) => x.uid + (x.pinned ? "p" : "")),
+        hl: next.chatHighlights?.length,
+        mw: next.mutedWords?.length,
+        cm: next.comments?.map((x) => x.uid + (x.pinned ? "p" : "")),
+        bz: next.buzz,
+        pr: next.praises?.length ?? next.myPraises?.length,
+        lb: next.leaderboard?.map((x) => x.totalScore),
         rows: next.rows?.map((r) => r.num + r.status + r.remark),
         q: next.quizzes?.map((x) => x.uid + (x.closed ? "c" : "o") + (x.answers?.length ?? x.mine ?? "")),
         c: next.calls?.length,
@@ -1077,8 +1122,19 @@
     }
 
     const notices = [];
+    if (isTeacher && d.hands?.length) {
+      const handNames = d.hands.map((h) => d.rows?.find((r) => r.num === h.num)?.name || h.num).join("、");
+      notices.push(`<div class="alert hand-alert-banner"><span><span class="bell-anim">✋</span> <strong>有 ${d.hands.length} 位同学正在举手提问：</strong>${esc(handNames)}</span><button type="button" class="btn btn-sm btn-danger" id="btnGoHands">立即处理</button></div>`);
+    }
+    if (isTeacher && d.chatHighlights?.length) {
+      notices.push(`<div class="alert alert-warn"><span><strong>重点高频弹幕提醒（出现 ≥3 次）：</strong>${d.chatHighlights.map((h) => `“${esc(h.text)}” (${h.count} 次)`).join("；")}</span></div>`);
+    }
     if (isTeacher && d.chatAlerts?.length) {
       notices.push(`<div class="alert alert-warn"><span>异常发言预警：${d.chatAlerts.map((a) => `${esc(a.name)}（近1分钟 ${a.count} 条 / 相同重复 ${a.repeated} 次）`).join("、")}</span></div>`);
+    }
+    const chatSummary = summarizeChat(d.chat || []);
+    if (isTeacher && chatSummary.repeated.length) {
+      notices.push(`<div class="alert alert-danger"><span><strong>重复弹幕提醒（超过 ${DUP_THRESHOLD} 条）：</strong>${esc(repeatedAlertText(chatSummary.repeated))}</span></div>`);
     }
     if (isTeacher) {
       const p = d.pulse || [0, 0, 0];
@@ -1087,10 +1143,19 @@
         notices.push(`<div class="alert alert-warn"><span>听课节奏预警：${Math.round(((p[1] + p[2]) / pTotal) * 100)}% 反馈「稍快 / 需重讲」，建议放慢节奏或发起随堂测。</span></div>`);
       }
     }
+    if (!isTeacher && d.myPraises?.length) {
+      const lp = d.myPraises[d.myPraises.length - 1];
+      notices.push(`<div class="alert praise-banner"><span><strong>收到老师表扬！</strong> +${lp.points} 分 · ${esc(lp.reason)}（累计获表扬 ${d.myPraises.length} 次）</span></div>`);
+    }
+    if (!isTeacher && d.buzz?.open && !d.buzz?.myGrabbed) {
+      notices.push(`<div class="alert alert-info"><span><strong>抢答进行中：</strong>${esc(d.buzz.title)}</span><button type="button" class="btn btn-sm btn-accent" id="btnGoBuzz">去抢答</button></div>`);
+    }
     if (!isTeacher && d.called) {
       notices.push(`<div class="alert alert-info"><span><strong>你被点名选中！</strong> ${esc(d.task || "请配合教师回答当前问题")}</span></div>`);
     }
     if (!pollPaused) $("notice").innerHTML = notices.join("");
+    if ($("btnGoHands")) $("btnGoHands").onclick = () => { activeTab = "点名"; lastRenderSig = ""; renderRoom(); };
+    if ($("btnGoBuzz")) $("btnGoBuzz").onclick = () => { activeTab = "抢答"; lastRenderSig = ""; renderRoom(); };
 
     if (isTeacher) {
       const reg = d.roster?.length || d.rows?.length || 0;
@@ -1123,16 +1188,34 @@
     if (isTeacher) {
       if (activeTab === "考勤") renderAttendance(panel, d);
       else if (activeTab === "弹幕") renderChatPanel(panel, d);
+      else if (activeTab === "评论") renderCommentsPanel(panel, d);
       else if (activeTab === "测验") renderQuizTeacher(panel, d);
+      else if (activeTab === "抢答") renderBuzzAndLeaderboardTeacher(panel, d);
       else if (activeTab === "题库") renderBankTeacher(panel, d);
       else if (activeTab === "点名") renderCallTeacher(panel, d);
       else if (activeTab === "课件") renderSlidesTeacher(panel, d);
       else if (activeTab === "归档") renderArchiveTeacher(panel, d);
     } else {
       if (activeTab === "答题") renderQuizStudent(panel, d);
+      else if (activeTab === "抢答") renderBuzzStudent(panel, d);
       else if (activeTab === "弹幕") renderChatPanel(panel, d);
+      else if (activeTab === "评论") renderCommentsPanel(panel, d);
+      else if (activeTab === "积分") renderLeaderboardPanel(panel, d);
       else if (activeTab === "脉搏") renderPulseStudent(panel, d);
       else if (activeTab === "错题") renderWrongBookStudent(panel, d);
+    }
+  }
+
+  async function praiseStudent(num, name, defaultReason = "课堂积极互动") {
+    if (!num) return;
+    const reason = prompt(`表扬 ${name || num}（默认 +1 分，请输入表扬理由）：`, defaultReason);
+    if (reason === null) return;
+    try {
+      await api("praise", { num, reason: reason.trim() || defaultReason, points: 1 });
+      say(`已表扬 ${name || num}（+1 分）`);
+      pullState(true);
+    } catch (e) {
+      say(e.message);
     }
   }
 
@@ -1150,10 +1233,11 @@
               <td><span class="pill ${STATUS_PILL[r.status] || "pill-muted"}">${esc(r.status)}</span></td>
               <td><select data-status="${esc(r.num)}" ${d.finished ? "disabled" : ""}>${STATUS_LIST.map((s) => `<option ${r.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></td>
               <td><input data-remark="${esc(r.num)}" maxlength="100" value="${esc(r.remark || "")}" placeholder="备注（失焦保存）" ${d.finished ? "disabled" : ""}></td>
+              <td>${d.finished ? "" : `<button type="button" class="btn btn-sm btn-praise" data-praise="${esc(r.num)}" data-pname="${esc(r.name)}">表扬+1</button>`}</td>
             </tr>`,
           )
           .join("")
-      : `<tr><td colspan="5" class="empty-state">暂无学生签到，请点击右侧「放大投屏」展示二维码。</td></tr>`;
+      : `<tr><td colspan="6" class="empty-state">暂无学生签到，请点击右侧「放大投屏」展示二维码。</td></tr>`;
 
     panel.innerHTML = `
       <div class="home-grid">
@@ -1167,7 +1251,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>姓名</th><th>学号</th><th>状态</th><th>调整考勤</th><th>备注</th></tr></thead>
+              <thead><tr><th>姓名</th><th>学号</th><th>状态</th><th>调整考勤</th><th>备注</th><th>激励</th></tr></thead>
               <tbody>${listHtml}</tbody>
             </table>
           </div>
@@ -1200,16 +1284,42 @@
           <h2>学生扫码入班</h2>
           <p class="muted">短地址：<strong>${esc(d.shortLink || "")}</strong></p>
           <canvas id="miniQR" class="qr-preview" width="220" height="220"></canvas>
-          <div class="row" style="justify-content:center;margin-top:12px">
+          ${
+            (d.lanCandidates || []).length
+              ? `<div style="text-align:left;margin-top:10px">
+                   <label>切换局域网网卡（实时更新二维码）
+                     <select id="lanSelect" style="margin-bottom:6px">
+                       <option value="">自动优选物理局域网</option>
+                       ${(d.lanCandidates || []).map((c) => `<option value="${esc(c.ip)}" ${selectedLanIp === c.ip ? "selected" : ""}>${esc(c.name)} (${esc(c.ip)})</option>`).join("")}
+                     </select>
+                   </label>
+                 </div>`
+              : ""
+          }
+          <div class="row" style="justify-content:center;margin-top:8px">
             <button type="button" class="btn btn-primary btn-sm" id="btnMiniCast">放大投屏</button>
             <button type="button" class="btn btn-sm" id="btnCopyJoin">复制学生链接</button>
             <button type="button" class="btn btn-sm btn-soft" id="btnCopyPPTQuick">复制 PPT 外链</button>
           </div>
           <p class="small" style="margin-top:10px;word-break:break-all">${esc(d.link || "")}</p>
+          <details style="margin-top:10px;text-align:left">
+            <summary class="small" style="cursor:pointer;color:var(--accent)">手机扫不到 / 打不开？点此排查</summary>
+            <p class="small" style="margin-top:6px">1. 校园网常开启 AP 隔离（电脑 <code>10.x</code> 与手机无法互访），请开启电脑「移动热点」或让电脑连手机热点后重新扫码；<br>2. 若 Windows 首次弹窗请允许「专用网络」访问，或以管理员运行 <code>Start-Go.cmd</code> 放行防火墙。</p>
+          </details>
         </div>
       </div>
     `;
     drawQR($("miniQR"), d.qr, d.size);
+    if ($("lanSelect")) {
+      $("lanSelect").onchange = (e) => {
+        selectedLanIp = e.target.value;
+        localStorage.setItem("cf_lan_ip", selectedLanIp);
+        pullState(true);
+      };
+    }
+    panel.querySelectorAll("[data-praise]").forEach((btn) => {
+      btn.onclick = () => praiseStudent(btn.dataset.praise, btn.dataset.pname);
+    });
     $("btnMiniCast").onclick = () => $("btnShowQR")?.click();
     $("btnCopyJoin").onclick = () => navigator.clipboard?.writeText(d.link || "").then(() => say("已复制学生入班链接"), () => say("复制失败"));
     $("btnCopyPPTQuick").onclick = () => {
@@ -1288,32 +1398,88 @@
   }
 
   function renderChatPanel(panel, d) {
+    const summary = summarizeChat(d.chat || []);
+    const dupMap = summary.dupMap;
+    const hlSet = new Set((d.chatHighlights || []).map((h) => h.text));
     const items = (d.chat || [])
       .slice()
-      .reverse()
-      .map(
-        (c) => `<div class="chat-item">
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.ts - a.ts)
+      .map((c) => {
+        const key = String(c.text ?? "").trim();
+        const dup = dupMap.get(key) || 0;
+        const isHl = hlSet.has(key);
+        const cls = c.pinned ? "chat-pinned" : isHl || dup ? "chat-highlight" : "";
+        return `<div class="chat-item ${cls}">
           <div>
             <strong>${esc(c.by)}</strong> <span class="small">${fmtTime(c.ts)}</span>
+            ${c.pinned ? `<span class="pin-badge">重点置顶</span>` : ""}
+            ${isHl ? `<span class="highlight-badge">重点高频 ×${c.freq || dup}</span>` : dup ? `<span class="dup-flag">重复 ×${dup}</span>` : ""}
             <p>${esc(c.text)}</p>
           </div>
-          ${isTeacher && !d.finished ? `<button type="button" class="btn btn-sm btn-ghost" data-hide="${esc(c.uid)}">隐藏</button>` : ""}
-        </div>`,
-      )
+          ${
+            isTeacher && !d.finished
+              ? `<div class="row">
+                   ${c.num ? `<button type="button" class="btn btn-sm btn-praise" data-chat-praise="${esc(c.num)}" data-pname="${esc(c.by)}">表扬</button>` : ""}
+                   <button type="button" class="btn btn-sm" data-pin-chat="${esc(c.uid)}">${c.pinned ? "取消重点" : "标为重点"}</button>
+                   <button type="button" class="btn btn-sm btn-ghost" data-hide="${esc(c.uid)}">隐藏</button>
+                 </div>`
+              : ""
+          }
+        </div>`;
+      })
       .join("");
+    const topGroups = summary.groups.slice(0, 8);
+    const maxCount = topGroups[0]?.count || 1;
+    const summaryRows = topGroups.length
+      ? topGroups
+          .map((g) => {
+            const isDup = g.count >= 3;
+            return `<div class="summary-row${isDup ? " is-dup" : ""}">
+              <span class="summary-bar" style="width:${Math.max(6, Math.round((g.count / maxCount) * 100))}%"></span>
+              <span class="summary-text">${isDup ? "★ 重点：" : ""}${esc(g.text)}</span>
+              <span class="summary-count">×${g.count}</span>
+            </div>`;
+          })
+          .join("")
+      : `<div class="empty-state" style="padding:14px">暂无弹幕数据</div>`;
+    const mutedHtml = (d.mutedWords || [])
+      .map((w) => `<span class="muted-chip">${esc(w)} <button type="button" data-unmute="${esc(w)}" title="移除屏蔽词">×</button></span>`)
+      .join(" ");
     panel.innerHTML = `
+      <div class="card chat-summary-card" style="margin-bottom:14px">
+        <div class="card-head">
+          <h2>高频重点弹幕汇总</h2>
+          <span class="pill ${d.chatHighlights?.length || summary.repeated.length ? "pill-warn" : "pill-ok"}">共 ${summary.total} 条 · 去重 ${summary.unique} 条</span>
+        </div>
+        ${
+          d.chatHighlights?.length
+            ? `<div class="alert alert-warn"><span><strong>反复出现内容已标为重点：</strong>${d.chatHighlights.map((h) => `“${esc(h.text)}” (${h.count} 次)`).join("；")}</span></div>`
+            : `<p class="small muted" style="margin:0 0 10px">当相同观点弹幕出现 ≥3 次时，系统自动标为「重点高频」提醒老师。</p>`
+        }
+        <div class="chat-summary-list">${summaryRows}</div>
+      </div>
       <div class="card">
         <div class="card-head">
-          <h2>实时弹幕（${d.chat?.length || 0}）</h2>
+          <h2>弹幕管理与实时流（${d.chat?.length || 0}）</h2>
           ${
             isTeacher && !d.finished
               ? `<div class="row">
                    <button type="button" class="btn btn-sm" id="btnToggleChat">${d.chatPaused ? "恢复发言" : "暂停发言"}</button>
+                   <button type="button" class="btn btn-sm btn-danger" id="btnClearChat">清屏</button>
                    <button type="button" class="btn btn-sm btn-soft" id="btnWallFromTab">打开弹幕墙</button>
                  </div>`
               : ""
           }
         </div>
+        ${
+          isTeacher && !d.finished
+            ? `<form id="muteForm" class="row" style="margin-bottom:12px">
+                 <input id="muteInput" maxlength="30" placeholder="添加课堂屏蔽关键词（如：刷屏词）" style="flex:1;margin:0">
+                 <button type="submit" class="btn btn-sm">添加屏蔽词</button>
+               </form>
+               ${mutedHtml ? `<div class="row" style="margin-bottom:12px"><span class="small">当前屏蔽词：</span>${mutedHtml}</div>` : ""}`
+            : ""
+        }
         ${
           d.finished
             ? ""
@@ -1334,10 +1500,33 @@
         try { await api("chat", { message }); $("chatInput").value = ""; pullState(true); } catch (err) { say(err.message); }
       };
     }
+    const mf = $("muteForm");
+    if (mf) {
+      mf.onsubmit = async (e) => {
+        e.preventDefault();
+        const word = $("muteInput").value.trim();
+        if (!word) return;
+        try { await api("muteWord", { word }); $("muteInput").value = ""; say("已添加屏蔽词"); pullState(true); } catch (err) { say(err.message); }
+      };
+    }
+    panel.querySelectorAll("[data-unmute]").forEach((btn) => {
+      btn.onclick = async () => { try { await api("unmuteWord", { word: btn.dataset.unmute }); pullState(true); } catch (e) { say(e.message); } };
+    });
     const tg = $("btnToggleChat");
     if (tg) tg.onclick = async () => { try { await api(d.chatPaused ? "resumeChat" : "pauseChat"); pullState(true); } catch (e) { say(e.message); } };
+    const cl = $("btnClearChat");
+    if (cl) cl.onclick = async () => {
+      if (!confirm("确定清空当前屏幕弹幕视图？（归档仍会保留完整审计记录）")) return;
+      try { await api("clearChat"); say("已清屏"); pullState(true); } catch (e) { say(e.message); }
+    };
     const wf = $("btnWallFromTab");
     if (wf) wf.onclick = () => $("btnOpenWall")?.click();
+    panel.querySelectorAll("[data-pin-chat]").forEach((btn) => {
+      btn.onclick = async () => { try { await api("pinChat", { uid: btn.dataset.pinChat }); pullState(true); } catch (e) { say(e.message); } };
+    });
+    panel.querySelectorAll("[data-chat-praise]").forEach((btn) => {
+      btn.onclick = () => praiseStudent(btn.dataset.chatPraise, btn.dataset.pname, "优质弹幕发言");
+    });
     panel.querySelectorAll("[data-hide]").forEach((btn) => {
       btn.onclick = async () => { try { await api("hideChat", { uid: btn.dataset.hide }); say("已从视图隐藏（归档仍保留审计记录）"); pullState(true); } catch (e) { say(e.message); } };
     });
@@ -1657,13 +1846,21 @@
           }
         </div>
         <div class="card">
-          <div class="card-head"><h2>举手排队 & 听课脉搏</h2></div>
+          <div class="card-head">
+            <h2><span class="${hands.length ? "bell-anim" : ""}">✋</span> 举手排队 (${hands.length}) & 听课脉搏</h2>
+          </div>
           <p class="muted">跟得上 ${pulse[0]} 人 · 稍快 ${pulse[1]} 人 · 需重讲 ${pulse[2]} 人</p>
           ${
             hands.length
               ? hands
                   .map(
-                    (h) => `<div class="chat-item" style="margin-bottom:8px"><span><strong>${esc(nameOf(h.num))}</strong> (${esc(h.num)})</span><button type="button" class="btn btn-sm" data-done="${esc(h.uid)}">标记已解答</button></div>`,
+                    (h) => `<div class="chat-item hand-alert-banner" style="margin-bottom:8px">
+                      <span><strong>${esc(nameOf(h.num))}</strong> (${esc(h.num)}) · ${fmtTime(h.ts)}</span>
+                      <div class="row">
+                        <button type="button" class="btn btn-sm btn-praise" data-hand-praise="${esc(h.num)}" data-pname="${esc(nameOf(h.num))}">表扬+1</button>
+                        <button type="button" class="btn btn-sm" data-done="${esc(h.uid)}">标记已解答</button>
+                      </div>
+                    </div>`,
                   )
                   .join("")
               : `<div class="empty-state">当前无未解答的举手提问</div>`
@@ -1675,9 +1872,231 @@
     if (c1) c1.onclick = async () => { try { await api("call"); say("已完成公平点名"); pullState(true); } catch (e) { say(e.message); } };
     const cg = $("btnCallGame");
     if (cg) cg.onclick = async () => { try { await api("call", { game: true }); say("已抽取破冰互动任务"); pullState(true); } catch (e) { say(e.message); } };
+    panel.querySelectorAll("[data-hand-praise]").forEach((btn) => {
+      btn.onclick = () => praiseStudent(btn.dataset.handPraise, btn.dataset.pname, "积极举手提问");
+    });
     panel.querySelectorAll("[data-done]").forEach((btn) => {
       btn.onclick = async () => { try { await api("done", { uid: btn.dataset.done }); pullState(true); } catch (e) { say(e.message); } };
     });
+  }
+
+  /* ===== 评论区（师生长文讨论 + 回复 + 置顶/隐藏/表扬） ===== */
+  function renderCommentsPanel(panel, d) {
+    const comments = (d.comments || [])
+      .slice()
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.ts - a.ts);
+    const byUID = new Map((d.comments || []).map((c) => [c.uid, c]));
+    const htmlList = comments.length
+      ? comments
+          .map((c) => {
+            const parent = c.replyTo ? byUID.get(c.replyTo) : null;
+            return `<div class="comment-card ${c.pinned ? "comment-pinned" : ""}">
+              <div class="row between">
+                <div><strong>${esc(c.by)}</strong> <span class="small">${fmtTime(c.ts)}</span> ${c.pinned ? `<span class="pin-badge">精华置顶</span>` : ""}</div>
+                <div class="row">
+                  ${!d.finished ? `<button type="button" class="btn btn-sm btn-ghost" data-reply="${esc(c.uid)}">回复</button>` : ""}
+                  ${isTeacher && !d.finished && c.num ? `<button type="button" class="btn btn-sm btn-praise" data-cpraise="${esc(c.num)}" data-pname="${esc(c.by)}">表扬</button>` : ""}
+                  ${isTeacher && !d.finished ? `<button type="button" class="btn btn-sm" data-cpin="${esc(c.uid)}">${c.pinned ? "取消置顶" : "置顶"}</button><button type="button" class="btn btn-sm btn-ghost" data-chide="${esc(c.uid)}">隐藏</button>` : ""}
+                </div>
+              </div>
+              ${parent ? `<div class="reply-quote">回复 ${esc(parent.by)}：${esc(parent.text.slice(0, 60))}</div>` : ""}
+              <p style="margin:6px 0 0;overflow-wrap:anywhere">${esc(c.text)}</p>
+            </div>`;
+          })
+          .join("")
+      : `<div class="empty-state">评论区暂无讨论，欢迎发表深入思考或课后疑问。</div>`;
+
+    panel.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h2>课堂讨论评论区（${comments.length}）</h2>
+          <span class="pill pill-brand">支持 500 字深度讨论</span>
+        </div>
+        ${
+          replyTarget
+            ? `<div class="alert alert-info"><span>正在回复 <strong>${esc(replyTarget.by)}</strong>：${esc(replyTarget.text.slice(0, 40))}</span><button type="button" class="btn btn-sm" id="btnCancelReply">取消回复</button></div>`
+            : ""
+        }
+        ${
+          d.finished
+            ? ""
+            : `<form id="commentForm">
+                 <textarea id="commentInput" rows="3" maxlength="500" placeholder="写下你的观点、分析思路或疑问（最多 500 字）"></textarea>
+                 <button type="submit" class="btn btn-primary">发表评论</button>
+               </form>`
+        }
+        <div style="margin-top:16px">${htmlList}</div>
+      </div>
+    `;
+    if ($("btnCancelReply")) {
+      $("btnCancelReply").onclick = () => { replyTarget = null; renderCommentsPanel(panel, d); };
+    }
+    const cf = $("commentForm");
+    if (cf) {
+      cf.onsubmit = async (e) => {
+        e.preventDefault();
+        const message = $("commentInput").value.trim();
+        if (!message) return;
+        try {
+          await api("comment", { message, replyTo: replyTarget?.uid || "" });
+          replyTarget = null;
+          say("评论已发布");
+          pullState(true);
+        } catch (err) { say(err.message); }
+      };
+    }
+    panel.querySelectorAll("[data-reply]").forEach((btn) => {
+      btn.onclick = () => {
+        replyTarget = byUID.get(btn.dataset.reply) || null;
+        renderCommentsPanel(panel, d);
+        $("commentInput")?.focus();
+      };
+    });
+    panel.querySelectorAll("[data-cpin]").forEach((btn) => {
+      btn.onclick = async () => { try { await api("pinComment", { uid: btn.dataset.cpin }); pullState(true); } catch (e) { say(e.message); } };
+    });
+    panel.querySelectorAll("[data-chide]").forEach((btn) => {
+      btn.onclick = async () => { try { await api("hideComment", { uid: btn.dataset.chide }); say("评论已隐藏"); pullState(true); } catch (e) { say(e.message); } };
+    });
+    panel.querySelectorAll("[data-cpraise]").forEach((btn) => {
+      btn.onclick = () => praiseStudent(btn.dataset.cpraise, btn.dataset.pname, "评论区优质观点");
+    });
+  }
+
+  /* ===== 抢答与积分排行榜（积分 = 答对题数 + 老师表扬） ===== */
+  function renderLeaderboardHtml(d) {
+    const lb = d.leaderboard || [];
+    if (!lb.length) return `<div class="empty-state">暂无学生积分数据</div>`;
+    return `<div class="table-wrap"><table>
+      <thead><tr><th>排名</th><th>姓名</th><th>答对题数</th><th>获表扬</th><th>总积分</th>${isTeacher && !d.finished ? "<th>操作</th>" : ""}</tr></thead>
+      <tbody>
+        ${lb
+          .map((row) => {
+            const rc = row.rank <= 3 ? `rank-${row.rank}` : "";
+            return `<tr class="${row.isMine ? "lb-mine" : ""}">
+              <td><span class="rank-badge ${rc}">${row.rank}</span></td>
+              <td><strong>${esc(row.name)}</strong>${row.isMine ? ' <span class="pill pill-brand">我</span>' : ""}</td>
+              <td>${row.correctCount}</td>
+              <td>${row.praiseCount} 次 (+${row.praisePoints})</td>
+              <td><strong>${row.totalScore}</strong></td>
+              ${isTeacher && !d.finished ? `<td><button type="button" class="btn btn-sm btn-praise" data-lb-praise="${esc(row.num)}" data-pname="${esc(row.name)}">表扬+1</button></td>` : ""}
+            </tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table></div>`;
+  }
+
+  function renderLeaderboardPanel(panel, d) {
+    panel.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h2>课堂积分排行榜</h2>
+          <span class="pill pill-ok">积分 = 答对题数 + 教师表扬分</span>
+        </div>
+        ${renderLeaderboardHtml(d)}
+      </div>
+    `;
+    panel.querySelectorAll("[data-lb-praise]").forEach((btn) => {
+      btn.onclick = () => praiseStudent(btn.dataset.lbPraise, btn.dataset.pname, "排行榜表现优秀");
+    });
+  }
+
+  function renderBuzzAndLeaderboardTeacher(panel, d) {
+    const bz = d.buzz;
+    const winners = bz?.winners || [];
+    panel.innerHTML = `
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>课堂抢答控制台</h2>
+            <span class="pill ${bz?.open ? "pill-ok" : "pill-muted"}">${bz?.open ? "抢答进行中" : "未开启 / 已结束"}</span>
+          </div>
+          <label>抢答主题（可选）<input id="buzzTitleInput" maxlength="80" value="${esc(bz?.title || "课堂限时抢答")}" ${d.finished ? "disabled" : ""}></label>
+          <div class="row" style="margin-bottom:14px">
+            <button type="button" class="btn btn-accent" id="btnStartBuzz" ${d.finished ? "disabled" : ""}>${bz?.open ? "重新开启新一轮抢答" : "发起抢答"}</button>
+            ${bz?.open && !d.finished ? `<button type="button" class="btn btn-danger" id="btnStopBuzz">结束抢答</button>` : ""}
+          </div>
+          <h3>抢答手速榜（按服务器入库顺序）</h3>
+          ${
+            winners.length
+              ? winners
+                  .map(
+                    (w) => `<div class="chat-item ${w.rank === 1 ? "buzz-rank-1" : ""}" style="margin-top:8px">
+                      <div><span class="rank-badge rank-${w.rank}">${w.rank}</span> <strong>${esc(w.name)}</strong> <span class="small">${esc(w.num || "")} · ${fmtTime(w.ts)}</span></div>
+                      ${!d.finished && w.num ? `<button type="button" class="btn btn-sm btn-praise" data-bz-praise="${esc(w.num)}" data-pname="${esc(w.name)}">表扬+1</button>` : ""}
+                    </div>`,
+                  )
+                  .join("")
+              : `<div class="empty-state">发起抢答后，学生点击抢答按钮将按毫秒级顺序在此排队。</div>`
+          }
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>实时积分排行榜</h2>
+            <span class="pill pill-brand">答对 + 表扬</span>
+          </div>
+          ${renderLeaderboardHtml(d)}
+        </div>
+      </div>
+    `;
+    $("btnStartBuzz").onclick = async () => {
+      try {
+        await api("buzz", { action: "start", title: $("buzzTitleInput").value.trim() });
+        say("已发起新一轮抢答");
+        pullState(true);
+      } catch (e) { say(e.message); }
+    };
+    if ($("btnStopBuzz")) {
+      $("btnStopBuzz").onclick = async () => {
+        try { await api("buzz", { action: "stop" }); say("已结束本轮抢答"); pullState(true); } catch (e) { say(e.message); }
+      };
+    }
+    panel.querySelectorAll("[data-bz-praise]").forEach((btn) => {
+      btn.onclick = () => praiseStudent(btn.dataset.bzPraise, btn.dataset.pname, "抢答优胜表扬");
+    });
+    panel.querySelectorAll("[data-lb-praise]").forEach((btn) => {
+      btn.onclick = () => praiseStudent(btn.dataset.lbPraise, btn.dataset.pname, "排行榜表现优秀");
+    });
+  }
+
+  function renderBuzzStudent(panel, d) {
+    const bz = d.buzz;
+    const winners = bz?.winners || [];
+    const myRank = winners.find((w) => w.num === auth.num)?.rank;
+    panel.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h2>课堂抢答</h2>
+          <span class="pill ${bz?.open ? "pill-ok" : "pill-muted"}">${bz?.open ? "抢答进行中" : "等待教师发起"}</span>
+        </div>
+        <div class="buzz-stage">
+          <p class="muted">${bz ? esc(bz.title) : "教师尚未发起抢答"}</p>
+          <button type="button" class="buzz-btn" id="btnGrabBuzz" ${!bz?.open || bz?.myGrabbed || d.finished ? "disabled" : ""}>
+            ${!bz?.open ? "暂未开始" : bz?.myGrabbed ? `已抢答 (第 ${myRank || "-"} 名)` : "立即抢答！"}
+          </button>
+        </div>
+        <h3>本轮抢答结果（${winners.length} 人）</h3>
+        ${
+          winners.length
+            ? winners
+                .map(
+                  (w) => `<div class="chat-item ${w.rank === 1 ? "buzz-rank-1" : ""}" style="margin-top:8px">
+                    <div><span class="rank-badge rank-${w.rank}">${w.rank}</span> <strong>${esc(w.name)}</strong></div>
+                    <span class="small">${fmtTime(w.ts)}</span>
+                  </div>`,
+                )
+                .join("")
+            : `<div class="empty-state">暂无抢答记录</div>`
+        }
+      </div>
+    `;
+    const gb = $("btnGrabBuzz");
+    if (gb) {
+      gb.onclick = async () => {
+        try { await api("buzz", { action: "grab" }); say("抢答成功！"); pullState(true); } catch (e) { say(e.message); }
+      };
+    }
   }
 
   function renderPulseStudent(panel, d) {
