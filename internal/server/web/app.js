@@ -135,6 +135,10 @@
   let slideIdx = 0;
   let selectedLanIp = localStorage.getItem("cf_lan_ip") || "";
   let replyTarget = null;
+  let flyEnabled = localStorage.getItem("cf_fly_enabled") !== "0";
+  let flyInitialized = false;
+  let screenSeenChats = new Set();
+  let summaryFloatDismissed = false;
 
   async function loadCourseQuiz() {
     try {
@@ -715,6 +719,10 @@
     stopPoll();
     roomId = "";
     stateData = null;
+    flyInitialized = false;
+    screenSeenChats = new Set();
+    if ($("liveSummaryFloat")) $("liveSummaryFloat").hidden = true;
+    if ($("liveFlyLayer")) $("liveFlyLayer").innerHTML = "";
     $("home").hidden = false;
     $("room").hidden = true;
     $("pageTitle").textContent = "全部课堂";
@@ -1062,6 +1070,8 @@
         lastRenderSig = sig;
         renderRoom();
       }
+      spawnScreenFlyDanmaku(next.chat || []);
+      if (isTeacher) renderLiveSummaryFloat(next);
       if ($("wallDialog").open) updateWall();
     } catch (err) {
       failCount++;
@@ -1089,11 +1099,19 @@
 
     if (isTeacher) {
       $("topbarActions").innerHTML = `
+        <button type="button" class="btn btn-sm ${flyEnabled ? "btn-accent" : ""}" id="btnToggleFly">屏幕弹幕：${flyEnabled ? "开" : "关"}</button>
         <button type="button" class="btn btn-sm" id="btnShowQR">投屏二维码</button>
         <button type="button" class="btn btn-sm" id="btnOpenWall">弹幕墙</button>
         <button type="button" class="btn btn-sm btn-soft" id="btnOpenStage">放映课件</button>
         ${d.finished ? "" : `<button type="button" class="btn btn-sm btn-danger" id="btnFinish">结束课堂</button>`}
       `;
+      $("btnToggleFly").onclick = () => {
+        flyEnabled = !flyEnabled;
+        localStorage.setItem("cf_fly_enabled", flyEnabled ? "1" : "0");
+        if (!flyEnabled && $("liveFlyLayer")) $("liveFlyLayer").innerHTML = "";
+        say(flyEnabled ? "已开启屏幕横向弹幕" : "已关闭屏幕横向弹幕");
+        renderRoom();
+      };
       $("btnShowQR").onclick = () => {
         drawQR($("largeQR"), d.qr, d.size);
         $("qrHelp").textContent = d.link || "";
@@ -2290,19 +2308,99 @@
     $("btnPushGH").onclick = () => runMode("push");
   }
 
-  /* ===== 弹幕墙与放映舞台 ===== */
+  /* ===== 屏幕上横向划过弹幕 + 实时总结浮标 + 弹幕墙 ===== */
+  function spawnScreenFlyDanmaku(chats) {
+    const layer = $("liveFlyLayer");
+    if (!layer) return;
+    const summary = summarizeChat(chats);
+    const dupMap = summary.dupMap;
+    if (!flyInitialized) {
+      flyInitialized = true;
+      const tail = chats.slice(-3);
+      chats.forEach((c) => screenSeenChats.add(c.uid));
+      if (!flyEnabled || $("wallDialog").open) return;
+      tail.forEach((c, idx) => setTimeout(() => launchFlyBubble(layer, c, dupMap), idx * 320));
+      return;
+    }
+    chats.forEach((c) => {
+      if (screenSeenChats.has(c.uid)) return;
+      screenSeenChats.add(c.uid);
+      if (!flyEnabled || $("wallDialog").open) return;
+      launchFlyBubble(layer, c, dupMap);
+    });
+  }
+
+  function launchFlyBubble(layer, c, dupMap) {
+    const key = String(c.text ?? "").trim();
+    const dupCount = dupMap.get(key) || 0;
+    const el = document.createElement("div");
+    el.className = "fly-bubble" + (dupCount > 0 ? " is-dup" : "");
+    el.style.top = (8 + Math.random() * 68) + "%";
+    el.textContent = dupCount > 0 ? `🔥 [超过5条 ×${dupCount}] ${c.text}` : c.text;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 9800);
+  }
+
+  function renderLiveSummaryFloat(d) {
+    const box = $("liveSummaryFloat");
+    if (!box) return;
+    const summary = summarizeChat(d.chat || []);
+    if (!summary.total || (summaryFloatDismissed && !summary.repeated.length)) {
+      box.hidden = true;
+      return;
+    }
+    const hasDup = summary.repeated.length > 0;
+    box.hidden = false;
+    box.className = "live-summary-float" + (hasDup ? " has-dup" : "");
+    const topItem = summary.groups[0];
+    box.innerHTML = `
+      <div class="live-summary-head">
+        <strong>实时弹幕总结（${summary.total} 条 / 去重 ${summary.unique}）</strong>
+        <div class="row">
+          <button type="button" class="btn btn-sm btn-ghost" id="btnFloatToChat">管理</button>
+          ${hasDup ? "" : `<button type="button" class="btn btn-sm btn-ghost" id="btnCloseFloat">×</button>`}
+        </div>
+      </div>
+      <div class="small">高频内容：${topItem ? `“${esc(topItem.text)}” (${topItem.count} 次)` : "暂无"}</div>
+      ${
+        hasDup
+          ? `<div class="live-summary-dup">⚠️ 超过 ${DUP_THRESHOLD} 条完全相同：${esc(repeatedAlertText(summary.repeated))}</div>`
+          : ""
+      }
+    `;
+    $("btnFloatToChat").onclick = () => { activeTab = "弹幕"; lastRenderSig = ""; renderRoom(); };
+    if ($("btnCloseFloat")) $("btnCloseFloat").onclick = () => { summaryFloatDismissed = true; box.hidden = true; };
+  }
+
   function updateWall() {
     const lane = $("wallLane");
     const empty = $("wallEmpty");
     const chats = stateData?.chat || [];
+    const summary = summarizeChat(chats);
+    const dupMap = summary.dupMap;
+    if ($("wallSummary")) {
+      $("wallSummary").textContent = `共 ${summary.total} 条 · 去重 ${summary.unique} 条`;
+    }
+    if ($("wallDupAlert")) {
+      const box = $("wallDupAlert");
+      if (summary.repeated.length) {
+        box.hidden = false;
+        box.textContent = `⚠️ 教师提醒（完全相同弹幕超过 ${DUP_THRESHOLD} 条）：${repeatedAlertText(summary.repeated)}`;
+      } else {
+        box.hidden = true;
+        box.textContent = "";
+      }
+    }
     empty.hidden = chats.length > 0;
     chats.forEach((c) => {
       if (seenChats.has(c.uid)) return;
       seenChats.add(c.uid);
+      const key = String(c.text ?? "").trim();
+      const dupCount = dupMap.get(key) || 0;
       const el = document.createElement("div");
-      el.className = "wall-bubble";
+      el.className = "wall-bubble" + (dupCount > 0 ? " is-dup" : "");
       el.style.top = (10 + Math.random() * 72) + "%";
-      el.textContent = c.text;
+      el.textContent = dupCount > 0 ? `🔥 [×${dupCount}] ${c.text}` : c.text;
       lane.appendChild(el);
       setTimeout(() => el.remove(), 10500);
     });
