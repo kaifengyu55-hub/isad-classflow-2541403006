@@ -83,8 +83,12 @@
         <span class="wall-dot"></span>
         <strong id="wallTitle">实时观点弹幕大屏</strong>
       </div>
-      <button type="button" class="btn btn-wall" id="btnCloseWall">退出大屏 (ESC)</button>
+      <div class="wall-head-right">
+        <span class="wall-summary" id="wallSummary">共 0 条 · 去重 0 条</span>
+        <button type="button" class="btn btn-wall" id="btnCloseWall">退出大屏 (ESC)</button>
+      </div>
     </div>
+    <div class="wall-dup-alert" id="wallDupAlert" role="alert" hidden></div>
     <div class="wall-lane" id="wallLane"></div>
     <div class="wall-empty" id="wallEmpty">等待学生端发送实时观点弹幕…</div>
   </dialog>

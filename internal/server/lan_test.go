@@ -13,14 +13,14 @@ import (
 func TestLANOriginUsesCurrentNetwork(t *testing.T) {
 	srv := &Server{PublicOrigin: "http://127.0.0.1:3000", Port: 3000}
 	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:3000/", nil)
-	got := srv.lanOrigin(r)
+	got := srv.lanOrigin(r, "")
 	if ip, _ := PickLANIP(""); ip != "127.0.0.1" {
 		if got != "http://"+ip+":3000" {
 			t.Fatalf("期望二维码指向当前局域网地址 http://%s:3000，实际 %s", ip, got)
 		}
 	}
 	r2 := httptest.NewRequest(http.MethodGet, "http://192.168.1.23:3000/", nil)
-	if got := srv.lanOrigin(r2); got != "http://192.168.1.23:3000" {
+	if got := srv.lanOrigin(r2, ""); got != "http://192.168.1.23:3000" {
 		t.Fatalf("通过局域网地址访问时应沿用该地址，实际 %s", got)
 	}
 }
@@ -94,5 +94,107 @@ func TestRosterUpdateSetsExpectedCount(t *testing.T) {
 	rec = postJSON(t, srv, "/v3/roster", map[string]any{"id": id, "roster": roster}, false)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("学生端调用 roster 应被拒绝，实际 %d", rec.Code)
+	}
+}
+
+func TestInteractiveSevenFeatures(t *testing.T) {
+	srv, _ := newTestServer(t)
+	teacherKey := "11111111-2222-4333-8444-555555555555"
+
+	rec := postJSON(t, srv, "/v3/create", map[string]any{
+		"key":     teacherKey,
+		"title":   "七项互动功能测试课",
+		"minutes": 10,
+		"roster": []map[string]string{
+			{"num": "202500010001", "name": "甲同学", "major": "信息资源管理"},
+			{"num": "202500010002", "name": "乙同学", "major": "信息资源管理"},
+		},
+	}, true)
+	if rec.Code != 200 {
+		t.Fatalf("create failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	rid := created.ID
+
+	tok1 := "111111111111111111111111111111111111"
+	tok2 := "222222222222222222222222222222222222"
+	if r := postJSON(t, srv, "/v3/join", map[string]any{"id": rid, "name": "甲同学", "num": "202500010001", "token": tok1}, false); r.Code != 200 {
+		t.Fatalf("join 1 failed: %d", r.Code)
+	}
+	if r := postJSON(t, srv, "/v3/join", map[string]any{"id": rid, "name": "乙同学", "num": "202500010002", "token": tok2}, false); r.Code != 200 {
+		t.Fatalf("join 2 failed: %d", r.Code)
+	}
+
+	// 1. 弹幕屏蔽词 + 反复内容标为重点 + 置顶重点
+	if r := postJSON(t, srv, "/v3/muteWord", map[string]any{"id": rid, "key": teacherKey, "word": "广告"}, true); r.Code != 200 {
+		t.Fatalf("muteWord failed: %d", r.Code)
+	}
+	if r := postJSON(t, srv, "/v3/chat", map[string]any{"id": rid, "num": "202500010001", "token": tok1, "message": "发个广告"}, false); r.Code != 400 {
+		t.Fatalf("muted word should be blocked with 400, got %d", r.Code)
+	}
+	for i := 0; i < 3; i++ {
+		if r := postJSON(t, srv, "/v3/chat", map[string]any{"id": rid, "key": teacherKey, "message": "系统边界"}, true); r.Code != 200 {
+			t.Fatalf("teacher chat failed: %d", r.Code)
+		}
+		_, _ = srv.Store.DB.Exec(`UPDATE events SET ts = ts - 5000 WHERE id=? AND kind='chat'`, rid)
+	}
+
+	// 2. 老师表扬学生 (+2 分)
+	if r := postJSON(t, srv, "/v3/praise", map[string]any{"id": rid, "key": teacherKey, "num": "202500010002", "reason": "思路清晰", "points": 2}, true); r.Code != 200 {
+		t.Fatalf("praise failed: %d", r.Code)
+	}
+
+	// 3. 评论区发表 + 置顶
+	if r := postJSON(t, srv, "/v3/comment", map[string]any{"id": rid, "num": "202500010001", "token": tok1, "message": "我认为需求追踪矩阵很关键"}, false); r.Code != 200 {
+		t.Fatalf("comment failed: %d", r.Code)
+	}
+
+	// 4. 抢答：开轮 + 甲乙抢答 + 防重
+	if r := postJSON(t, srv, "/v3/buzz", map[string]any{"id": rid, "key": teacherKey, "action": "start", "title": "第一轮抢答"}, true); r.Code != 200 {
+		t.Fatalf("buzz start failed: %d", r.Code)
+	}
+	if r := postJSON(t, srv, "/v3/buzz", map[string]any{"id": rid, "num": "202500010001", "token": tok1, "action": "grab"}, false); r.Code != 200 {
+		t.Fatalf("buzz grab 1 failed: %d", r.Code)
+	}
+	if r := postJSON(t, srv, "/v3/buzz", map[string]any{"id": rid, "num": "202500010001", "token": tok1, "action": "grab"}, false); r.Code != 409 {
+		t.Fatalf("duplicate buzz should 409, got %d", r.Code)
+	}
+	if r := postJSON(t, srv, "/v3/buzz", map[string]any{"id": rid, "num": "202500010002", "token": tok2, "action": "grab"}, false); r.Code != 200 {
+		t.Fatalf("buzz grab 2 failed: %d", r.Code)
+	}
+
+	// 5. 发题 + 甲答对 (+1 分) + 收题 -> 排行榜乙 2 分第一、甲 1 分第二
+	_ = postJSON(t, srv, "/v3/quiz", map[string]any{"id": rid, "key": teacherKey, "question": "Q1", "options": []string{"A", "B"}, "correct": 0}, true)
+	stRec := postJSON(t, srv, "/v3/state", map[string]any{"id": rid, "key": teacherKey}, true)
+	var tState map[string]any
+	_ = json.Unmarshal(stRec.Body.Bytes(), &tState)
+	quid := tState["quizzes"].([]any)[0].(map[string]any)["uid"].(string)
+	_ = postJSON(t, srv, "/v3/answer", map[string]any{"id": rid, "num": "202500010001", "token": tok1, "uid": quid, "choice": 0}, false)
+	_ = postJSON(t, srv, "/v3/stop", map[string]any{"id": rid, "key": teacherKey, "uid": quid}, true)
+
+	stRec = postJSON(t, srv, "/v3/state", map[string]any{"id": rid, "key": teacherKey}, true)
+	_ = json.Unmarshal(stRec.Body.Bytes(), &tState)
+
+	hls := tState["chatHighlights"].([]any)
+	if len(hls) != 1 || hls[0].(map[string]any)["text"] != "系统边界" {
+		t.Fatalf("expected 系统边界 highlight, got %+v", hls)
+	}
+	comments := tState["comments"].([]any)
+	if len(comments) != 1 {
+		t.Fatalf("expected 1 comment, got %d", len(comments))
+	}
+	bz := tState["buzz"].(map[string]any)
+	if len(bz["winners"].([]any)) != 2 {
+		t.Fatalf("expected 2 buzz winners, got %+v", bz)
+	}
+	lb := tState["leaderboard"].([]any)
+	if len(lb) != 2 || lb[0].(map[string]any)["name"] != "乙同学" || int(lb[0].(map[string]any)["totalScore"].(float64)) != 2 {
+		t.Fatalf("unexpected leaderboard order: %+v", lb)
+	}
+	if int(lb[1].(map[string]any)["totalScore"].(float64)) != 1 {
+		t.Fatalf("expected 甲同学 score 1, got %+v", lb[1])
 	}
 }
