@@ -1,7 +1,0 @@
-#!/bin/sh
-set -eu
-cd "$(dirname "$0")"
-npm ci
-npm test
-npm run build
-exec npm start

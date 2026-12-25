@@ -1,22 +1,31 @@
-# ClassFlow 云课堂 v3
+# 知堂教学工作台（ClassFlow）· ISAD 期末上机
 
-[进入在线课堂](https://diandao-class-8kx29.reassuringoctopus5.chatgpt.site)
+> [!IMPORTANT]
+> **公网穿透联网前提**：本地开公网穿透时，教师电脑本身需要能连上互联网并访问 Cloudflare（完全断网时只能用局域网或热点模式）。
 
-## 上课
-1. 首次打开会自动生成独立教师工作台。复制并私下保存管理链接。网址 # 后的随机凭据相当于密码，切勿分享，不要在共享电脑保留。教师权限基于持有凭据，未对接学校身份系统。
-2. 输入课名和签到时长，可粘贴两列学号、姓名或导入 UTF-8 简单 CSV（可带表头，最多 500 人，姓名中勿含空格或分隔符）。不导入则允许自报身份。英文数字学号保留前导零、忽略大小写。名单无法防止冒名。
-3. 投屏时仅展示二维码窗口，隐藏地址栏。学生扫码填写姓名学号，在同一浏览器继续上课，清除浏览器数据会丢失凭据。停止签到后已签到学生仍能答题和讨论。学生界面发言对同学匿名，教师可见姓名。最近 80 条显示在课堂中。
-4. 单选题每题 2 至 6 项，收题后公布答案。点名从到场且被抽次数最少的学生中选择。候选学号排序后按 floor(seed / 2^32 × 人数) 定位，详情 JSON 包含种子和候选列表。
-5. 结束课堂后可从课堂记录查看报告。成绩 CSV、详情 JSON 含个人资料，请保密。正确率以已作答为分母。导入名单才显示签到率。旧版签到记录可用原教师网址查看。
+课堂增强版：支持**局域网离线直连**与**一键公网穿透 / 云端自动 HTTPS**（Go 单二进制版，`refactor/go-modern-ui` 开发，同步至 `exam-lan`）。旧 Node.js 版本保留在提交 `5539b77` 及更早历史中；D1–D7 文档已同步更新为 Go 2.1 架构与全部扩展功能。
 
-## 实现与边界
-app.js 实现服务端校验和 SQLite/D1 存储，client.js 与 page.js 提供双端页面。lessons、marks 延用旧表，rooms 保存名单与结束状态，tickets 保存学生凭据摘要，events 保存题目、作答、点名、讨论。客户端约每 3 秒同步，失败后延迟重试。当前适合小班试用，未进行大班压力测试，未接入校园认证、数据自动清理或内容审核。使用真实名单前须取得授权并确定保存期限。公共站点允许访客创建各自的课堂。
+## 快速开始
 
-## 终端与 GitHub
-Node.js 24.2+，安装 Git，执行 bash start.sh 自动安装、测试、构建和启动。手机和电脑须在同一可信网络，使用终端显示的地址。可用 PUBLIC_URL 指定对外地址。数据保存在 attendance.sqlite，公网使用 HTTPS。
-- npm test 验证签到去重、名单、跨课堂隔离、答题、点名与结束状态。npm run build 生成 Worker。bash github.sh 将当前项目提交至已配置的 origin/main。
-- 教师在专用干净克隆的 main 分支运行 bash archive.sh，按提示粘贴教师链接，导出已结束课堂的七份匿名统计。bash archive.sh --watch --push 每分钟同步，并以本机 Git 身份推送到公开仓库，Ctrl+C 停止。仅在允许公开汇总数据时启用。不会上传教师凭据、学生身份、题干或讨论原文。请勿在归档目录放置或改写其他文件。讨论统计最多包含最近 80 条。
-- GitHub Actions 在推送、PR 时执行测试构建并保存产物。可选独立 Cloudflare 部署需配置 D1_ID、CLOUDFLARE_ACCOUNT_ID 变量与 CLOUDFLARE_API_TOKEN 密钥。此流程与现有 Sites 站点独立，数据库不互通。
+1. 免安装包：下载 `ClassFlow-go-win-x64.zip` 并解压，Windows 双击 `Start-Go.cmd`（单个 `ClassFlow-go.exe`，无需安装 Node.js、Python 或数据库），教师端 `http://127.0.0.1:3000`。支持同网扫码（可实时切换网卡），或点击界面「一键开启公网穿透」让 4G/5G 手机直接扫码。
+2. 源码与容器方式：仓库根目录执行 `go test ./...`、`go run ./cmd/classflow`（支持 `-port`、`-db`、`-lan-ip`、`-public-url`、`-open`、`-tunnel`）；跨平台六端编译运行 `.\build-all.ps1`；云服务器可使用 `docker compose up -d`（内置 `Caddyfile` 自动签发 HTTPS 证书）。
 
-## 课程材料
-GitHub 仓库根目录的 01 至 08、CHANGELOG 和 ISSUE_TEMPLATE 保留原 ClassFlow v2 设计、演示与证明，所涉测试记录针对旧版。05-实施成果 内可运行 node test-classflow.js。v3 使用本 README 所述的独立联网实现。原始样例数据可查 backup-before-diandao-0007027 分支。
+## 功能覆盖
+
+- 名单导入：粘贴 / CSV / TXT / JSON / XLSX / 原生 Excel 97-2003 二进制 `.xls`（内置 OLE2 + BIFF8 解析），8–12 位学号校验、表头识别与列映射、「成功 N 行 / 跳过 M 行 · 创建后应到 N 人」预览；已开课堂可在「考勤与名单」页「导入 / 更新名单」直接补录，应到人数等于名单总人数。
+- 课堂互动：SSE 实时推送（`GET /v3/stream`）+ 2 秒轮询兜底；六态考勤与备注、公平点名（Mulberry32 可复算）、举手动画提醒、随堂测验（限时、一题一次、收题公布答案、正确率与逐题 CSV）；屏幕横向划过弹幕、超 5 条相同弹幕标红高亮提醒、热词词云与屏蔽词/置顶/清屏管理；500 字评论区（回复、点赞与热度排序）、毫秒级抢答、同步倒计时、教师表扬与实时积分排行榜（答对题数 + 表扬分）。
+- 公网与多环境：内置 `cloudflared` 一键公网穿透（`/v3/tunnel`）、`X-Forwarded-Proto`/`X-Forwarded-Host` 反向代理感知、Docker + Caddy 自动 HTTPS 与六平台交叉编译（Windows/Linux/macOS）。
+- 课件与教材：放映舞台默认自动载入课程 `quiz.html` 的 100 道单选题，逐题翻页、点击显示答案与解析、向学生端同步页码；支持导入图片/PPTX 覆盖与一键恢复题库；`/embed.js` 数字教材随堂练组件与 `/textbook/<chapter>` 演示页；PPT 外链面板 `/?room=<id>#<key>`。
+- 数据与安全：内置 SQLite 五表（`lessons`/`marks`/`rooms`/`tickets`/`events`，WAL + 单写连接）；教师 UUID 仅存 SHA-256 摘要；学生票据绑定课堂与学号；7 文件本地脱敏归档（学号掩码、SHA-256 别名、独立学号数字清洗）；`store` 归档推送仅限教师本机回环。
+
+## 文档入口
+
+- D1–D8：[01 规划与可行性](01-规划与可行性.md) · [02 需求分析](02-需求分析.md) · [03 总体设计](03-总体设计.md) · [04 详细设计](04-详细设计.md) · [05 运行卡](05-实施成果/README.md) · [06 测试报告](06-测试报告.md) · [07 部署交付](07-部署交付.md) · [08 AI 交互过程证明](08-AI交互过程证明.md)（D8 保持原样，记录历史交互）
+- [GO_ARCHITECTURE.md](GO_ARCHITECTURE.md)：Go 单二进制架构、UI 配色、题库放映与手机扫码实时地址说明
+- [CHANGELOG.md](CHANGELOG.md)：按模块记录全部功能改动（含 2026-12-25 Go 重构与修复）
+
+## 验证与边界
+
+- 自动化验证：`go test -v ./...`（`internal/server/server_test.go`、`lan_test.go`）、`go run ./cmd/exam-e2e`、`node --check internal/server/web/app.js`、`node 05-实施成果/audit-security.js`。
+- 现场演示后请如实填写 `07-部署交付.md` 的现场验证记录，并在课程仓库按 `[期末上机] 2541403006-姓名` 格式提交 Issue；禁止伪造验证结果、记录或时间。
+- 局域网直连采用 HTTP 明文，仅限可信 Wi-Fi 与虚构数据；跨网或外网访问请使用内置 Cloudflare 公网穿透或 Docker + Caddy 自动 HTTPS，并注意不要把教师管理链接中的 `#key` 凭据发给学生，也不要连接课程原版云端生产库或老师生产仓库。归档推送目标可用 `CLASSFLOW_ARCHIVE_REPO/BRANCH/BASE_BRANCH` 覆盖。

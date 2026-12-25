@@ -1,0 +1,35 @@
+services:
+  classflow:
+    build: .
+    container_name: classflow-go
+    expose:
+      - "3000"
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - CLASSFLOW_DB=/data/attendance.sqlite
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: classflow-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # 填入绑定到本服务器的域名即可自动申请 HTTPS 证书（如 class.example.edu）
+      - CLASSFLOW_DOMAIN=${CLASSFLOW_DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - classflow
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

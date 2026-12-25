@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ClassFlow Studio · 现场核验单</title>
+<style>*{box-sizing:border-box}body{background:#f4f4f0;color:#141517;font:15px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;margin:0}main{max-width:900px;margin:auto;padding:28px 16px}header,section{border:1px solid #dfdfd9;border-radius:9px;padding:22px 24px;margin-bottom:16px;background:#fff}header{background:#121417;color:#fff;border-left:5px solid #14b8a6}h1{margin:8px 0;font-size:26px;letter-spacing:-.02em}small,b{color:#0f766e}header small{color:#5eead4;font:700 11px/1 Consolas,monospace;letter-spacing:1.5px}progress{width:100%;accent-color:#14b8a6;height:8px}article{border-top:1px solid #ecece6;padding:15px 0}select,input,button,textarea{font:inherit;border:1px solid #c4c4bc;border-radius:6px;padding:9px 11px;background:#fff;color:inherit;max-width:100%}select{float:right;margin-left:8px}textarea,input{width:100%;margin:6px 0}button{background:#18181b;color:#fff;border-color:#18181b;font-weight:600;cursor:pointer;padding:10px 18px}button:hover{background:#2f3037}p{margin:6px 0 10px}article p{color:#4a4d55;font-size:13.5px}@media(max-width:520px){select{float:none;display:block;margin:0 0 8px}header,section{padding:16px}}</style>
+<main><header><small>CLASSFLOW STUDIO / GO ENGINE · 现场演示核验单</small><h1>从局域网扫码到可复算的过程化档案</h1><p>双击 Start.cmd 启动 Go 单二进制服务。手机与电脑连接同一可信 Wi-Fi，仅使用虚构名单。</p><strong id="score"></strong><progress max="7" value="0"></progress></header>
+<section><b>演示测试名单</b><p>新建测试课堂时复制以下两行虚构名单粘贴导入，用两台设备或两个独立浏览器无痕会话扮演学生：</p><textarea readonly rows="2">90000001,模拟甲,信息资源管理
+90000002,模拟乙,</textarea>示例题目：2 + 2 = ?　选项 A：3　选项 B：4（正确）</section>
+<section id="steps"></section>
+<section><b>现场验证信息</b><p>未填写项保持待核验。导出文件仅在本地生成 Markdown，不会上传外网。</p><label>演示时间、地点与验证人<input id="place"></label><label>设备环境、问答记录与复测说明<textarea id="notes"></textarea></label><button id="save">导出 Markdown 现场记录</button></section></main>
+<script>
+const $=s=>document.querySelector(s), tasks=[
+['01　创建课堂与名单校验','核对名单成功导入 2 人、专业缺省自动填「未填写」；投影仅展示学生二维码，不展示含 #key 的教师管理地址。'],
+['02　同网手机扫码签到','甲手机扫码签到，乙用独立会话加入；教师工作台 KPI 卡片显示到课 2 / 2。'],
+['03　防代签与截止保护','甲换会话再次签到返回 409 拦截；截止签到后新会话访问短链返回 410。'],
+['04　随堂测与答案隔离','先展示零作答空状态；甲选 B、乙选 A；收题前核对学生端不返回正确答案，重复提交返回 409。'],
+['05　统计条与 CSV 导出','收题后核对 A/B 各 50%、正确率 50%；导出逐题统计 CSV 与全班成绩 CSV。'],
+['06　Mulberry32 公平点名','连续点名两次必为不同学生；查看界面「复核通过」徽章、随机种子与升序候选池。'],
+['07　7 文件脱敏归档与证据','执行保存到电脑，检查 classroom-data 下 7 份脱敏文件、Git 提交历史、Go 测试日志与 D8 原件。']];
+tasks.forEach(([title,desc],i)=>{let el=document.createElement('article');el.innerHTML='<select aria-label="'+title+'"><option>待核验</option><option>通过</option><option>失败</option></select><strong>'+title+'</strong><p>'+desc+'</p><input aria-label="实测记录 '+i+'" placeholder="填写现场观察或证据路径">';$('#steps').append(el)});
+const rows=[...document.querySelectorAll('article')],data=()=>rows.map(el=>[el.querySelector('strong').textContent,el.querySelector('select').value,el.querySelector('input').value.trim()]);
+function update(){let n=data().filter(([,s,v])=>s==='通过'&&v).length;$('progress').value=n;$('#score').textContent='已通过且已记录　'+n+' / 7'}document.oninput=update;update();
+$('#save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['# ClassFlow Studio 现场核验记录','现场信息　'+($('#place').value||'待填'),...data().map(([t,s,v])=>'## '+t+'　'+(v?s:'待核验')+'\n'+(v||'无实测记录')),'补充说明　'+$('#notes').value].join('\n\n')],{type:'text/markdown;charset=utf-8'}));a.download='现场核验.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+</script></html>

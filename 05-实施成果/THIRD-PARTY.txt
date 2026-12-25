@@ -1,0 +1,17 @@
+ClassFlow Go 单二进制架构版第三方开源许可说明
+
+1. Go 标准库（net/http, database/sql, embed, crypto/*）
+   许可证：BSD-3-Clause
+   来源：https://go.dev/
+
+2. modernc.org/sqlite（纯 Go 无 CGO SQLite 驱动）
+   许可证：BSD-3-Clause
+   来源：https://pkg.go.dev/modernc.org/sqlite
+
+3. github.com/skip2/go-qrcode（纯 Go 二维码矩阵生成）
+   许可证：MIT
+   来源：https://github.com/skip2/go-qrcode
+
+4. fflate（前端浏览器端 XLSX / PPTX 解压组件 zip-browser.js）
+   许可证：MIT
+   来源：https://github.com/101arrowz/fflate

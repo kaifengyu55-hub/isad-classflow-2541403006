@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>知堂 · 教学工作台</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <div id="msg" role="alert" aria-live="polite"></div>
+  <div id="liveFlyLayer" class="live-fly-layer" aria-hidden="true"></div>
+  <div id="liveSummaryFloat" class="live-summary-float" hidden></div>
+
+  <div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar" aria-label="主导航">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">知</div>
+        <div class="brand-text">
+          <strong>知堂教学工作台</strong>
+          <span>GO · SQLITE ENGINE</span>
+        </div>
+      </div>
+
+      <div class="sidebar-meta">
+        <span class="role-badge" id="roleBadge">教师控制台</span>
+        <span class="conn-dot" id="connDot" title="同步状态"><i></i><span id="connText">在线</span></span>
+      </div>
+
+      <div class="side-group-label">WORKSPACE</div>
+      <nav class="side-nav" id="sideNav"></nav>
+
+      <div class="sidebar-foot" id="sideFoot">
+        <button type="button" class="side-link" id="btnQuickBack" hidden>← 返回课堂总览</button>
+        <div class="engine-note">Single-Binary · Zero Node</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="eyebrow">ISAD CLASSROOM WORKBENCH</div>
+          <h1 id="pageTitle">课堂总览</h1>
+          <span class="topbar-sub" id="pageSub">局域网单二进制架构 · 零外部依赖</span>
+        </div>
+        <div class="topbar-right" id="topbarActions"></div>
+      </header>
+
+      <main class="content">
+        <section id="home"></section>
+
+        <section id="room" hidden>
+          <div id="notice"></div>
+          <div id="kpiGrid" class="kpi-grid"></div>
+          <div id="mobileTabs" class="mobile-tabs"></div>
+          <div id="formArea"></div>
+          <div id="panel"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="qrDialog" class="qr-dialog">
+    <div class="qr-dialog-inner">
+      <div class="qr-dialog-head">
+        <div>
+          <span class="eyebrow">SCAN TO JOIN</span>
+          <h2>手机扫码入班</h2>
+          <p class="muted" id="qrHelp">连接同一局域网 Wi-Fi 后用系统相机扫码</p>
+        </div>
+        <button type="button" class="btn btn-ghost" id="btnCloseQR">关闭</button>
+      </div>
+      <div class="qr-stage">
+        <canvas id="largeQR" width="320" height="320"></canvas>
+      </div>
+      <div class="qr-code-line">
+        <span class="muted">短地址 / 课堂码</span>
+        <strong id="qrShort"></strong>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="wallDialog" class="wall-dialog">
+    <div class="wall-head">
+      <div class="wall-brand">
+        <span class="wall-dot"></span>
+        <strong id="wallTitle">实时观点弹幕大屏</strong>
+      </div>
+      <div class="wall-head-right">
+        <span class="wall-summary" id="wallSummary">共 0 条 · 去重 0 条</span>
+        <button type="button" class="btn btn-wall" id="btnCloseWall">退出大屏 (ESC)</button>
+      </div>
+    </div>
+    <div class="wall-dup-alert" id="wallDupAlert" role="alert" hidden></div>
+    <div class="wall-lane" id="wallLane"></div>
+    <div class="wall-empty" id="wallEmpty">等待学生端发送实时观点弹幕…</div>
+  </dialog>
+
+  <div id="stage" class="stage" hidden>
+    <div id="slideView" class="slide-view"></div>
+    <div class="stage-tools">
+      <button type="button" class="btn btn-wall" id="btnSlidePrev">← 上一页</button>
+      <span id="slideCounter" class="stage-counter">1 / 1</span>
+      <button type="button" class="btn btn-wall" id="btnSlideNext">下一页 →</button>
+      <button type="button" class="btn btn-wall" id="btnStageQR">投屏二维码 (Q)</button>
+      <button type="button" class="btn btn-wall" id="btnStageQuiz">题库自测页</button>
+      <button type="button" class="btn btn-accent" id="btnStageClose">结束放映 (ESC)</button>
+    </div>
+  </div>
+
+  <script src="/assets/zip-browser.js"></script>
+  <script src="/assets/app.js"></script>
+</body>
+</html>

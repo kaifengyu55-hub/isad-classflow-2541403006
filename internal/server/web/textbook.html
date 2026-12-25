@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN" data-chapter="{{CODE}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}} · 知堂教学工作台 数字教材嵌入页</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f4f0; color: #141517; font: 16px/1.8 "Segoe UI", "Microsoft YaHei", sans-serif; }
+    .top { background: #121417; color: #fff; padding: 14px 24px; font: 600 13px/1 Consolas, monospace; letter-spacing: 0.06em; border-bottom: 3px solid #14b8a6; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 40px 20px 120px; }
+    .card { background: #fff; border: 1px solid #dfdfd9; border-radius: 9px; padding: 34px; }
+    .badge { display: inline-block; background: #e6f5f3; color: #0f766e; font: 700 12px/1 Consolas, monospace; padding: 5px 10px; border-radius: 4px; margin-bottom: 14px; }
+    h1 { margin: 0 0 18px; font-size: 27px; line-height: 1.35; letter-spacing: -0.02em; }
+    p { margin: 0 0 16px; color: #3f424a; }
+    .note { background: #fafaf8; border: 1px solid #dfdfd9; border-left: 4px solid #0f766e; border-radius: 6px; padding: 15px 18px; font-size: 14px; color: #4a4d55; }
+    code { font-family: Consolas, monospace; font-size: 0.9em; background: #ecece6; color: #0f766e; padding: 2px 6px; border-radius: 4px; }
+    a { color: #0f766e; font-weight: 700; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="top">知堂教学工作台 · DIGITAL TEXTBOOK EMBEDDING</div>
+  <div class="wrap">
+    <main class="card">
+      <span class="badge">TEXTBOOK MODULE · {{CODE}}</span>
+      <h1>{{TITLE}}</h1>
+      <p>点击右下角「随堂练」浮动工作盒，<code>embed.js</code> 会向本地 Go 单二进制课堂服务请求本章 3 道确定性抽取的真题，答题后当场给出判分与知识解析。</p>
+      <div class="note">
+        接入方式：在任意在线或本地数字教材 HTML 页面加入 <code>&lt;script src="/embed.js" data-chapter="{{CODE}}"&gt;&lt;/script&gt;</code> 即可挂载；脚本仅占用 <code>window.ClassFlowEmbed</code> 命名空间。
+      </div>
+      <p style="margin-top:20px"><a href="{{URL}}" target="_blank" rel="noopener">打开在线原版数字教材章节 ↗</a></p>
+    </main>
+  </div>
+  <script src="/embed.js" data-chapter="{{CODE}}"></script>
+</body>
+</html>

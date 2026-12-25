@@ -1,0 +1,6 @@
+{$CLASSFLOW_DOMAIN::80} {
+	encode gzip
+	reverse_proxy classflow:3000 {
+		flush_interval -1
+	}
+}

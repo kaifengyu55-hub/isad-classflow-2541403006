@@ -1,0 +1,64 @@
+=== 1. Go 单元与集成测试 (go test -v ./...) ===
+?   	classflow-go/cmd/classflow	[no test files]
+?   	classflow-go/cmd/exam-e2e	[no test files]
+?   	classflow-go/internal/archive	[no test files]
+?   	classflow-go/internal/bank	[no test files]
+=== RUN   TestFullClassroomFlowAndArchive
+--- PASS: TestFullClassroomFlowAndArchive (0.05s)
+PASS
+ok  	classflow-go/internal/server	1.700s
+?   	classflow-go/internal/store	[no test files]
+
+=== 2. 前端语法检查 (node --check) ===
+SYNTAX_OK internal/server/web/app.js internal/server/web/embed.js 05-实施成果/classflow.js 05-实施成果/classflow-cloud.js
+
+=== 3. v1.0 兼容基线回归 (node 05-实施成果/test-classflow.js) ===
+=== ClassFlow v2.0 自动化测试开始 ===
+[PASS] TC-01 A1 名单解析与缺失专业自动补全「未填写」
+[PASS] TC-02 A1 重复学号检测与非法学号（非 8-12 位数字）行号提示
+[PASS] TC-03 A1 追加模式跨批次重复学号拦截
+[PASS] TC-04 A3 源码无明文口令且加盐 SHA-256 校验有效
+[PASS] TC-05 A3 一次性课堂码生成与校验通过
+[PASS] TC-06 A2 poll() 连续失败熔断降级与 triggerNow() 恢复
+[PASS] TC-07 A4 答题统计占比、正确率、去重、学情提示与 CSV 导出
+[PASS] TC-08 A4 无作答时安全返回空状态且不报错
+[PASS] TC-09 A5 可复现随机点名确定性与请假/缺勤排除
+[PASS] TC-10 A5 过程化课堂数据入仓规范与学号脱敏
+[PASS] TC-11 v1.0 回归：8 个云端方法签名与行为完整兼容
+[PASS] TC-12 任务B 成果质量：核心源码无遗留 console.log 调试输出
+[PASS] TC-13 限时答题倒计时状态计算与超时自动锁题拦截
+[PASS] TC-14 多题学情驾驶舱指标汇总与零依赖 SVG 图表生成
+[PASS] TC-15 课堂历史归档本地索引保存与关键词检索
+[PASS] TC-16 课堂脉搏：举手排队去重、解答与听课节奏预警
+[PASS] TC-17 学生个人学情成绩单统计与脱敏 CSV 导出
+[PASS] TC-18 DSDH-ar/ISAD 教材 100 道真题与在线章节直连加载
+[PASS] TC-19 课堂破冰小游戏：真心话大冒险抽卡、自定义加卡与名册联动
+[PASS] TC-20 课件模式：扫码入班链接生成、参数解析与零依赖 QR SVG
+[PASS] TC-21 GitHub 个人仓库默认配置与自动归档开关控制
+=== 测试完成：通过 21 项，失败 0 项 ===
+
+=== 4. 安全与合规扫描 (node 05-实施成果/audit-security.js) ===
+=== 1. 交付物完整性检查（D1-D8 与 Go 核心模块） ===
+[PASS] 存在：01-规划与可行性.md
+[PASS] 存在：02-需求分析.md
+[PASS] 存在：03-总体设计.md
+[PASS] 存在：04-详细设计.md
+[PASS] 存在：cmd/classflow/main.go
+[PASS] 存在：internal/server/server.go
+[PASS] 存在：internal/server/web/index.html
+[PASS] 存在：internal/server/web/app.css
+[PASS] 存在：internal/server/web/app.js
+[PASS] 存在：05-实施成果/embed.js
+[PASS] 存在：05-实施成果/classflow.js
+[PASS] 存在：05-实施成果/classflow-cloud.js
+[PASS] 存在：05-实施成果/test-classflow.js
+[PASS] 存在：05-实施成果/demo-sandbox.html
+[PASS] 存在：CHANGELOG.md
+[PASS] 存在：06-测试报告.md
+[PASS] 存在：07-部署交付.md
+[PASS] 存在：08-AI交互过程证明.md
+
+=== 2. 安全凭据与调试输出扫描 ===
+[PASS] 全部 Go 核心源码、现代教学工作台前端与演示页零明文口令、零 PAT、零 console.log 残留！
+
+=== 安全与合规扫描全部通过（0 错误） ===
