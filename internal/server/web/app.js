@@ -774,6 +774,9 @@
         </div>
         <span class="banner-tag">Go + SQLite · 现代工作台 UI</span>
       </div>
+      <div class="tunnel-warn-red" role="alert">
+        ⚠️ 重要提示：本地开公网穿透时，教师电脑本身需要能连上互联网并访问 Cloudflare（完全断网时只能用局域网或热点模式）。
+      </div>
       <div class="home-grid">
         <div class="card">
           <div class="card-head">
@@ -1074,6 +1077,7 @@
         fin: next.finished,
         ends: next.ends,
         link: next.link,
+        tun: next.tunnel ? `${next.tunnel.active}|${next.tunnel.starting}|${next.tunnel.url}|${next.tunnel.error}` : "",
         chat: next.chat?.map((x) => x.uid + (x.pinned ? "p" : "")),
         hl: next.chatHighlights?.length,
         mw: next.mutedWords?.length,
@@ -1346,11 +1350,31 @@
           <p class="muted">短地址：<strong>${esc(d.shortLink || "")}</strong></p>
           <canvas id="miniQR" class="qr-preview" width="220" height="220"></canvas>
           ${
+            d.local
+              ? `<div style="text-align:left;margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-alt)">
+                   <div class="row between" style="margin-bottom:6px">
+                     <strong style="font-size:13px">公网穿透（4G/5G 可连）</strong>
+                     <span class="pill ${d.tunnel?.active ? "pill-ok" : d.tunnel?.starting ? "pill-warn" : "pill-muted"}">${d.tunnel?.active ? "已开启" : d.tunnel?.starting ? "连接中…" : "未开启"}</span>
+                   </div>
+                   <div class="row">
+                     ${
+                       d.tunnel?.active || d.tunnel?.starting
+                         ? `<button type="button" class="btn btn-sm btn-danger" id="btnTunnelStop">关闭公网穿透</button>`
+                         : `<button type="button" class="btn btn-sm btn-accent" id="btnTunnelStart" ${d.tunnel?.available ? "" : "disabled"}>一键开启公网穿透</button>`
+                     }
+                   </div>
+                   ${d.tunnel?.url ? `<p class="small" style="margin-top:6px;word-break:break-all;color:var(--ok)">公网入口：${esc(d.tunnel.url)}</p>` : ""}
+                   ${d.tunnel?.error ? `<p class="small" style="margin-top:6px;color:var(--danger)">${esc(d.tunnel.error)}</p>` : ""}
+                   <p class="tunnel-warn-red" style="margin:8px 0 0;font-size:12px;padding:7px 9px">本地开公网穿透时，教师电脑本身需要能连上互联网并访问 Cloudflare（完全断网时只能用局域网或热点模式）</p>
+                 </div>`
+              : ""
+          }
+          ${
             (d.lanCandidates || []).length
               ? `<div style="text-align:left;margin-top:10px">
                    <label>切换局域网网卡（实时更新二维码）
                      <select id="lanSelect" style="margin-bottom:6px">
-                       <option value="">自动优选物理局域网</option>
+                       <option value="">自动（开启穿透时优先公网）</option>
                        ${(d.lanCandidates || []).map((c) => `<option value="${esc(c.ip)}" ${selectedLanIp === c.ip ? "selected" : ""}>${esc(c.name)} (${esc(c.ip)})</option>`).join("")}
                      </select>
                    </label>
@@ -1371,6 +1395,26 @@
       </div>
     `;
     drawQR($("miniQR"), d.qr, d.size);
+    if ($("btnTunnelStart")) {
+      $("btnTunnelStart").onclick = async () => {
+        try {
+          await api("tunnel", { action: "start" });
+          selectedLanIp = "";
+          localStorage.setItem("cf_lan_ip", "");
+          say("正在连接 Cloudflare 公网穿透，请稍候几秒…");
+          pullState(true);
+        } catch (e) { say(e.message); }
+      };
+    }
+    if ($("btnTunnelStop")) {
+      $("btnTunnelStop").onclick = async () => {
+        try {
+          await api("tunnel", { action: "stop" });
+          say("已关闭公网穿透，切回局域网模式");
+          pullState(true);
+        } catch (e) { say(e.message); }
+      };
+    }
     if ($("lanSelect")) {
       $("lanSelect").onchange = (e) => {
         selectedLanIp = e.target.value;
